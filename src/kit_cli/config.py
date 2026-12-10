@@ -16,6 +16,15 @@ if TYPE_CHECKING:
 PROJECT_FILE = ".kit.toml"
 DEFAULT_STATE_DIR = ".kit-state"
 KNOWN_KEYS = ("kit", "state_dir", "gate", "land", "wt", "ci", "decision", "sync", "hook", "map")
+TABLE_KEYS = {
+    "land": ("pre_gate", "regen", "golden"),
+    "wt": ("live", "branch", "proof", "push"),
+    "ci": ("gates",),
+    "decision": ("dir", "also"),
+    "sync": ("keep",),
+    "hook": ("verbs",),
+    "map": ("roots",),
+}
 
 
 def machine_path(env: Mapping[str, str] | None = None) -> Path:
@@ -62,6 +71,11 @@ def load_project(root: Path) -> Project:
     unknown = sorted(set(data).difference(KNOWN_KEYS))
     if unknown:
         raise KitError(f"{path}: unknown key {unknown[0]!r}; the keys are {', '.join(sorted(KNOWN_KEYS))}", USAGE)
+    for table, keys in TABLE_KEYS.items():
+        inner = data.get(table)
+        bad = sorted(set(inner).difference(keys)) if isinstance(inner, dict) else []
+        if bad:
+            raise KitError(f"{path}: unknown key {bad[0]!r} in [{table}]; the keys are {', '.join(keys)}", USAGE)
     return Project(root, data)
 
 

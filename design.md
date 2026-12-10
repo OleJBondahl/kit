@@ -20,7 +20,7 @@ package `kit_cli`, command `kit`. Standard library only at runtime; MIT licence.
 
 `.kit.toml` at the git toplevel. Keys: `kit` (the pin), `state_dir`, `gate` (a command, or a list run in order, stopping at the
 first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`), `wt` (`live`, `branch`, `proof`, `push`),
-`ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key is refused.
+`ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key, top-level or inside a table, is refused.
 
 `~/.config/kit/config.toml` (or `$XDG_CONFIG_HOME/kit/config.toml`): per-user values: `[guards]`, `[sync]`, `repos` (the pin list).
 
@@ -63,13 +63,24 @@ last one. `{log}` in a gate command is substituted.
 
 `kit land run` never returns 75, 77 or 78 itself; it maps them to 7.
 
+`kit land drop [--base B] BATCH RIDER` (default B `origin/main`; run in a clean work worktree) rebuilds BATCH as the new branch
+`BATCH-drop-RIDER` (`/` becomes `-`) without RIDER's --no-ff merge, replaying the later first-parent commits (merges with
+--no-ff, others by cherry-pick), and prints the new branch name. It refuses (1) when BATCH has no --no-ff merge of RIDER, when a
+later commit touches the rider's files, when the new branch exists, or when a replay fails without a conflict (aborted);
+a conflict exits 3 and is left in progress.
+
 ## Keys by verb
 
 - `wt`: `wt.branch` (template, `{area}` and `{name}`), `wt.live` (command, `{branch}`; exit 0 = live, retire refuses), `wt.proof` (command, `{branch}`, prints JSON with `landed_at` and `assembled_at`), `wt.push` (boolean).
   `wt add` pushes nothing by default; `--push` or `wt.push = true` pushes the new branch with upstream. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
+  `wt retire --branch REPO BRANCH` deletes BRANCH when it is an ancestor of origin/main (else main); in a repo with `.kit.toml` it first runs `wt.live` (exit 0 refuses) and also deletes a branch whose content is on origin/main (squash-landed) or that `wt.proof` shows landed, else it refuses naming the fix. The remote half takes the same proof. Without `.kit.toml`: ancestor only.
+  `wt retire --branch REPO BRANCH --discard --reason TEXT [--remote]` also retires an unmerged branch (main, tags, `wt.live` rows and checked-out branches stay refused; the remote containment check is waived). It needs a `.kit.toml`. Before any delete it writes `<state>/archive/<day>/<BRANCH, / as ->.bundle`, the `archive.git` ref (so `wt restore-archive` works) and a line `day TAB branch TAB tip TAB reason` in `<state>/archive/log`, then prints the bundle path, the tip and the restore command. `--reason` is required for an unmerged branch and refused without `--discard` or in the NAME form; `--dry-run` writes nothing.
+  `wt retire --dry-run` (NAME or `--branch`) prints the worktree, branch, archive store and remote delete it would act on and changes nothing; every refusal still applies.
+  `wt restore-archive REPO BRANCH [DATE]` fetches the newest tip of BRANCH (or of DATE, `YYYYMMDD`) from `<state>/archive.git` into a new local branch BRANCH; it refuses (exit 1) when BRANCH exists or no archive is found.
+- `land`: `pre_gate`, `regen`, `golden` for `land run`; `land drop` reads none.
 - `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
-- `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.
+- `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping. `push` copies each clone's `state_dir` (read from that clone's own `.kit.toml`, else `.kit-state`) and its Claude auto-memory folder, `restore` brings both back, and the `skipped:` lines give every class left out with its reason.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
 - `map`: `roots` (default `["src"]`).
 - Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
-- `pin set VERSION [REPO...]` edits `kit = ` and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from kit-cli==PIN kit` (guard `KIT_PINNED=1`; not for run-anywhere verbs).
+- `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from kit-cli==PIN kit` (guard `KIT_PINNED=1`; not for run-anywhere verbs).

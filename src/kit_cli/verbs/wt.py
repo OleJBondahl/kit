@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from kit_cli.cli import Verb, refuse_dash
 from kit_cli.config import Project, load_project, toplevel
 from kit_cli.errors import USAGE, KitError
-from kit_cli.wtlib import create, gitverbs, retire
+from kit_cli.wtlib import archive, create, gitverbs, retire
 from kit_cli.wtlib.guards import check_name, primary_of, state_name
 
 if TYPE_CHECKING:
@@ -71,26 +71,42 @@ def _setup_retire(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("words", nargs="+", metavar="NAME | REPO BRANCH", help="NAME of a worktree; with --branch, REPO (a path) and BRANCH")
     parser.add_argument("--branch", action="store_true", help="delete BRANCH of REPO only when merged and on no worktree; needs no .kit.toml")
     parser.add_argument(
-        "--discard", action="store_true", help="remove a dirty worktree too, after its diff is written (the live and landed checks stay)"
+        "--discard",
+        action="store_true",
+        help="remove a dirty worktree too, after its diff is written (live and landed checks stay); with --branch: an unmerged BRANCH, bundled first",
+    )
+    parser.add_argument(
+        "--reason", metavar="TEXT", help="with --branch --discard: why an unmerged branch goes (required for it; goes into the archive log)"
     )
     parser.add_argument("--remote", action="store_true", help="also delete origin/BRANCH, only when origin/main contains it")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="print what would be removed and archived, change nothing; every refusal still applies"
+    )
 
 
 def _run_retire(namespace: argparse.Namespace, ctx: Context) -> int:
     refuse_dash(*namespace.words)
     if namespace.branch:
-        if namespace.discard or len(namespace.words) != 2:  # noqa: PLR2004 -- REPO BRANCH
-            raise KitError("usage: kit wt retire --branch REPO BRANCH [--remote]", USAGE)
+        if len(namespace.words) != 2 or (namespace.reason is not None and not namespace.discard):  # noqa: PLR2004 -- REPO BRANCH
+            raise KitError("usage: kit wt retire --branch REPO BRANCH [--remote] [--discard --reason TEXT]", USAGE)
         top = toplevel(ctx.cwd / namespace.words[0])
         if top is None:
             raise KitError(f"{namespace.words[0]} is not inside a git repository", USAGE)
-        sys.stdout.write(retire.retire_branch(primary_of(top), namespace.words[1], remote=namespace.remote) + "\n")
+        done = retire.retire_branch(
+            primary_of(top),
+            namespace.words[1],
+            remote=namespace.remote,
+            dry_run=namespace.dry_run,
+            discard=namespace.discard,
+            reason=namespace.reason,
+        )
+        sys.stdout.write(done + "\n")
         return 0
-    if len(namespace.words) != 1:
-        raise KitError("usage: kit wt retire NAME [--discard] [--remote]", USAGE)
+    if len(namespace.words) != 1 or namespace.reason is not None:
+        raise KitError("usage: kit wt retire NAME [--discard] [--remote] (--reason is for --branch --discard)", USAGE)
     _top, project = _project_at(ctx, None)
-    line = retire.retire(ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote)
-    sys.stdout.write(f"retired {namespace.words[0]}: {line}\n")
+    line = retire.retire(ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote, dry_run=namespace.dry_run)
+    sys.stdout.write(f"{'would retire' if namespace.dry_run else 'retired'} {namespace.words[0]}: {line}\n")
     return 0
 
 
@@ -138,9 +154,26 @@ def _run_restore(namespace: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+def _setup_restore_archive(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("repo", metavar="REPO", help="a path inside the repo whose `<state>/archive.git` holds the archive")
+    parser.add_argument("branch", metavar="BRANCH")
+    parser.add_argument("date", nargs="?", metavar="DATE", help="YYYYMMDD of the archive; default the most recent")
+
+
+def _run_restore_archive(namespace: argparse.Namespace, ctx: Context) -> int:
+    refuse_dash(namespace.repo, namespace.branch, *([namespace.date] if namespace.date else []))
+    top, project = _project_at(ctx, namespace.repo)
+    primary = primary_of(top)
+    store = primary / state_name(project.root, project.state_dir) / "archive.git"
+    sha = archive.restore_branch(primary, namespace.branch, store, namespace.date)
+    sys.stdout.write(f"restored {namespace.branch} at {sha} from {store}\n")
+    return 0
+
+
 VERBS: dict[str, Verb] = {
     "add": Verb("a worktree on its own branch beside the repo, or a scratch one at REV", _setup_add, _run_add),
     "retire": Verb("archive, then remove a worktree and its branch; or delete one merged branch", _setup_retire, _run_retire),
+    "restore-archive": Verb("restore an archived branch tip (written by retire) as a local branch", _setup_restore_archive, _run_restore_archive),
     "take": Verb("take PATHs from REF into this work worktree", _setup_take, _run_take),
     "sync": Verb("fetch and merge origin/main into this work worktree", _setup_sync, _run_sync),
     "pick": Verb("cherry-pick REVs in this work worktree", _setup_pick, _run_pick),

@@ -15,10 +15,12 @@ from kit_cli.cli import Verb, refuse_dash
 from kit_cli.config import DEFAULT_STATE_DIR
 from kit_cli.errors import USAGE, KitError
 from kit_cli.landlib.archive import archive_state
+from kit_cli.landlib.drop import drop_rider
 from kit_cli.landlib.flow import land_batch, land_single
 from kit_cli.landlib.gate import check_pre_gate
 from kit_cli.landlib.gitops import git, refuse_linked_worktree
 from kit_cli.landlib.stop import LandStopError, Opts, say
+from kit_cli.wtlib.guards import guard_work_worktree
 
 if TYPE_CHECKING:
     from kit_cli.config import Context, Project
@@ -118,7 +120,24 @@ def _archive(args: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+def _setup_drop(parser: argparse.ArgumentParser) -> None:
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
+    parser.epilog = "exit codes: 0 done; 1 refused; 2 usage; 3 conflict left in progress"
+    parser.add_argument("--base", default="origin/main", help="what the batch was built on (default origin/main)")
+    parser.add_argument("batch", metavar="BATCH", help="the batch branch of --no-ff rider merges")
+    parser.add_argument("rider", metavar="RIDER", help="the rider branch to leave out; the new branch is BATCH-drop-RIDER")
+
+
+def _drop(args: argparse.Namespace, ctx: Context) -> int:
+    refuse_dash(args.batch, args.rider, args.base)
+    wt = ctx.toplevel()
+    guard_work_worktree(wt)
+    sys.stdout.write(drop_rider(wt, args.base, args.batch, args.rider) + "\n")
+    return 0
+
+
 VERBS = {
     "run": Verb("land reviewed branches on BASE through the gate (exit codes in --help)", _setup_run, _run),
+    "drop": Verb("rebuild a batch branch without one --no-ff rider as BATCH-drop-RIDER (prints the branch)", _setup_drop, _drop),
     "archive": Verb("copy a worktree's state directory to <primary>/<state>/done/<name>", _setup_archive, _archive),
 }

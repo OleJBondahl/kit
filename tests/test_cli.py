@@ -106,3 +106,11 @@ def test_registry_skips_a_missing_noun_but_not_a_broken_import(monkeypatch) -> N
         cli.registry()
     monkeypatch.setattr(cli, "NOUNS", [n for n in cli.NOUNS if n != "map"])
     assert "wt" not in cli.registry()
+
+
+def test_unknown_nested_key_refused_and_known_accepted(repo) -> None:
+    (repo / ".kit.toml").write_text("[wt]\nbogus = 1\n")
+    with pytest.raises(KitError, match=r"'bogus' in \[wt\]"):
+        load_project(repo)
+    (repo / ".kit.toml").write_text('[wt]\nbranch = "{name}"\n[hook.verbs]\nanything = "x"\n')
+    assert load_project(repo).get("wt.branch") == "{name}"

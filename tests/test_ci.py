@@ -11,7 +11,7 @@ RED = "sh red.sh"
 
 def _project(repo: Path, body: str) -> None:
     """A .kit.toml with BODY, and red.sh: a gate that prints a `just` failure line and exits 3."""
-    (repo / ".kit.toml").write_text(f'kit = "0.1.0"\n{body}')
+    (repo / ".kit.toml").write_text(f'kit = "0.1.1"\n{body}')
     (repo / "red.sh").write_text("echo 'error: Recipe `check` failed'\nexit 3\n")
 
 

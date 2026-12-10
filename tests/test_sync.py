@@ -236,7 +236,7 @@ def test_restore_dry_run_writes_nothing(pushed, tmp_path: Path, capsys) -> None:
 
 
 def test_off_without_the_key_exits_2_naming_it(box: Box, capsys) -> None:
-    (box.repo / ".kit.toml").write_text('kit = "0.1.0"\n')
+    (box.repo / ".kit.toml").write_text('kit = "0.1.1"\n')
     assert box.kit("sync", "push") == 2
     assert "key `sync`" in capsys.readouterr().err
     assert box.kit("sync", "restore") == 2
@@ -320,3 +320,51 @@ def test_fscopy_force_rmtree_removes_read_only_trees(tmp_path: Path) -> None:
     (tree / "sub").chmod(0)
     fscopy.force_rmtree(tree)
     assert not tree.exists()
+
+
+def _own_state(box: Box, name: str = "st") -> Path:
+    (box.root / "acme-dev" / ".kit.toml").write_text(f'kit = "0.1.1"\nstate_dir = "{name}"\n')
+    own = box.root / "acme-dev" / name
+    own.mkdir()
+    (own / "NOTE-own.md").write_text("own")
+    return own
+
+
+def test_push_copies_the_state_dir_the_clone_names(box: Box) -> None:
+    _own_state(box)
+    assert box.kit("sync", "push") == 0
+    assert (box.repo / "acme-dev" / "st" / "NOTE-own.md").read_text() == "own"
+    assert not (box.repo / "acme-dev" / ".kit-state").exists()  # the clone's own key replaces the default
+
+
+def test_push_uses_the_default_state_dir_for_a_clone_without_project_file(pushed) -> None:
+    assert (pushed[0] / "NOTE-new.md").is_file()  # fails when the state folder is not copied
+
+
+def test_round_trip_reproduces_state_and_memory_byte_for_byte(box: Box, tmp_path: Path) -> None:
+    own = _own_state(box)
+    (own / "bin.dat").write_bytes(bytes(range(256)))
+    memory = box.projects / (sync.slug(box.root) + "-acme-dev") / "memory"
+    (memory / "note.md").write_bytes(b"caf\xc3\xa9\r\n\x00")
+    assert box.kit("sync", "push") == 0
+    newroot = tmp_path / "other"
+    (newroot / "acme-dev").mkdir(parents=True)
+    (newroot / "acme-dev" / ".kit.toml").write_text('kit = "0.1.1"\nstate_dir = "st"\n')
+    assert box.kit("sync", "restore", "--root", str(newroot)) == 0
+    for name in ("NOTE-own.md", "bin.dat"):
+        assert (newroot / "acme-dev" / "st" / name).read_bytes() == (own / name).read_bytes()
+    back = box.projects / (sync.slug(newroot) + "-acme-dev") / "memory"
+    assert sorted(p.name for p in back.iterdir()) == ["MEMORY.md", "note.md"]
+    assert (back / "note.md").read_bytes() == (memory / "note.md").read_bytes()
+
+
+def test_every_skipped_class_names_its_reason(box: Box, capsys) -> None:
+    for name in (sync.slug(box.root) + "-other-proj", "AppData-Local-Temp"):
+        (box.projects / name / "memory").mkdir(parents=True)
+        (box.projects / name / "memory" / "m.md").write_text("x")
+    assert box.kit("sync", "push") == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("skipped:")]
+    assert lines
+    assert all("(" in line and line.endswith(")") for line in lines)
+    assert any(line.startswith("skipped: other-memory 1 files") for line in lines)
+    assert any(line.startswith("skipped: scratch-memory 1 files") for line in lines)

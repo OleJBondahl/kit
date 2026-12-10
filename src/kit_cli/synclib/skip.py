@@ -2,7 +2,8 @@
 
 Classes: `cache` (a top-level state folder that matches a cache glob), `bulk` (a name or a path under the
 folder that matches a bulk glob), `old` (a state file older than `note_days`, durable records excepted) and
-`big` (a state file over `max_bytes`). A file that matches a `keep` glob is never skipped.
+`big` (a state file over `max_bytes`). A memory folder of a scratchpad session or of a project that is no listed clone is
+class `scratch-memory` or `other-memory`. Every class prints its reason. A file that matches a `keep` glob is never skipped.
 """
 
 from __future__ import annotations
@@ -16,6 +17,14 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+REASONS = {
+    "cache": "a state cache folder; it is rebuilt",
+    "bulk": "a bulk file type (build output, image, patch, bundle)",
+    "old": "older than note_days; a durable record or a keep glob would be copied",
+    "big": "larger than max_bytes",
+    "scratch-memory": "a scratchpad session holds nothing to keep",
+    "other-memory": "the project is not one of the listed clones",
+}
 Skips = dict[str, list[tuple[Path, int]]]
 
 
@@ -60,7 +69,7 @@ def classify(rules: Rules, path: Path) -> str | None:
     return _state_class(rules, path) if rules.state else None
 
 
-def _files(path: Path) -> list[tuple[Path, int]]:
+def files_of(path: Path) -> list[tuple[Path, int]]:
     if not path.is_dir() or path.is_symlink():
         return [(path, path.lstat().st_size)]
     return [(Path(folder) / name, (Path(folder) / name).lstat().st_size) for folder, _, names in os.walk(path) for name in names]
@@ -75,7 +84,7 @@ def ignore_for(rules: Rules, skips: Skips) -> Callable[[str, list[str]], set[str
             cls = classify(rules, Path(folder) / name)
             if cls is not None:
                 skipped.add(name)
-                skips.setdefault(cls, []).extend(_files(Path(folder) / name))
+                skips.setdefault(cls, []).extend(files_of(Path(folder) / name))
         return skipped
 
     return ignore
@@ -92,7 +101,7 @@ def report(skips: Skips, *, listing: bool) -> None:
     """One line per skipped class, with its file count and size; with LISTING, every skipped file too."""
     for cls, files in sorted(skips.items()):
         size = sum(item[1] for item in files)
-        sys.stdout.write(f"skipped: {cls} {len(files)} files {size / 1e6:.1f} MB\n")
+        sys.stdout.write(f"skipped: {cls} {len(files)} files {size / 1e6:.1f} MB ({REASONS[cls]})\n")
     if listing:
         for cls, files in sorted(skips.items()):
             for path, size in sorted(files):
