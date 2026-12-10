@@ -193,11 +193,14 @@ def test_retire_remote_deletes_origin_branch_only_when_contained(clone: Path, ca
     assert sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip() == ""
 
 
-def test_retire_refuses_a_remote_delete_when_origin_main_lacks_the_branch(clone: Path, capsys) -> None:
+def test_retire_refuses_a_remote_delete_when_origin_main_lacks_the_branch(clone: Path, tmp_path: Path, capsys) -> None:
     target = made(clone, "box-fix", capsys, "--push")
-    set_config(clone, '[wt]\nproof = "echo \'{\\"landed_at\\": \\"x\\"}\'"\n')
-    commit(target, "b.txt")
-    sh(target, "git", "push", "-q")
+    land(clone, "box-fix")
+    elsewhere = tmp_path / "elsewhere"
+    sh(tmp_path, "git", "clone", "-q", "-b", "box-fix", str(tmp_path / "origin"), str(elsewhere))
+    commit(elsewhere, "b.txt")
+    sh(elsewhere, "git", "push", "-q", "origin", "box-fix")
+    sh(clone, "git", "fetch", "-q")
     code, _, err = kit(clone, "retire", "box-fix", "--remote", capsys=capsys)
     assert (code, "not contained in origin/main" in err) == (1, True)
     assert target.is_dir()
@@ -488,3 +491,54 @@ def test_archive_state_of_a_worktree_without_a_state_folder_copies_nothing(tmp_p
     work.mkdir()
     done, count = archive.archive_state(work, tmp_path / "primary", ".kit-state")
     assert (done, count) == (tmp_path / "primary" / ".kit-state" / "done" / "w", 0)
+
+
+# --- retire --branch: live check and content proof ----------------------------------------------------
+
+
+def squash_landed(clone: Path, name: str) -> str:
+    """Branch NAME with one commit whose content reaches origin/main as a different commit; returns its tip."""
+    sha = other_branch(clone, name, "b.txt", "b\n")
+    commit(clone, "b.txt", "b\n", "squashed")
+    sh(clone, "git", "push", "-q", "origin", "main")
+    return sha
+
+
+def test_retire_branch_deletes_a_branch_whose_content_landed_by_squash(clone: Path, tmp_path: Path, capsys) -> None:
+    squash_landed(clone, "sq")
+    code, _, _ = kit(tmp_path, "retire", "--branch", str(clone), "sq", capsys=capsys)
+    assert (code, sh(clone, "git", "branch", "--list", "sq").strip()) == (0, "")
+
+
+def test_retire_branch_deletes_an_unlanded_branch_when_wt_proof_proves_it(clone: Path, tmp_path: Path, capsys) -> None:
+    other_branch(clone, "ahead", "b.txt", "b\n")
+    set_config(clone, "[wt]\nproof = \"echo '{}'\"\n")
+    assert kit(tmp_path, "retire", "--branch", str(clone), "ahead", capsys=capsys)[0] == 1
+    set_config(clone, '[wt]\nproof = "printf \'{\\"landed_at\\": \\"%s\\"}\' {branch}"\n')
+    assert kit(tmp_path, "retire", "--branch", str(clone), "ahead", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "branch", "--list", "ahead").strip() == ""
+
+
+def test_retire_branch_refuses_unlanded_work_and_names_the_fix(clone: Path, tmp_path: Path, capsys) -> None:
+    other_branch(clone, "ahead", "b.txt", "b\n")
+    code, _, err = kit(tmp_path, "retire", "--branch", str(clone), "ahead", capsys=capsys)
+    assert (code, "land it" in err, "wt.proof" in err) == (1, True, True)
+    assert sh(clone, "git", "branch", "--list", "ahead").strip() == "ahead"
+
+
+def test_retire_branch_refuses_a_live_branch_even_when_merged(clone: Path, tmp_path: Path, capsys) -> None:
+    sh(clone, "git", "branch", "done")
+    set_config(clone, '[wt]\nlive = "test {branch} = done"\n')
+    code, _, err = kit(tmp_path, "retire", "--branch", str(clone), "done", capsys=capsys)
+    assert (code, "live work" in err) == (1, True)
+    assert sh(clone, "git", "branch", "--list", "done").strip() == "done"
+
+
+def test_retire_branch_remote_accepts_content_landed_and_refuses_otherwise(clone: Path, tmp_path: Path, capsys) -> None:
+    squash_landed(clone, "sq")
+    sh(clone, "git", "push", "-q", "origin", "sq")
+    other_branch(clone, "ahead", "c.txt", "c\n")
+    sh(clone, "git", "push", "-q", "origin", "ahead")
+    assert kit(tmp_path, "retire", "--branch", str(clone), "ahead", "--remote", capsys=capsys)[0] == 1
+    assert kit(tmp_path, "retire", "--branch", str(clone), "sq", "--remote", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "sq").strip() == ""

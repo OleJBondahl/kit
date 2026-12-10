@@ -67,6 +67,7 @@ last one. `{log}` in a gate command is substituted.
 
 - `wt`: `wt.branch` (template, `{area}` and `{name}`), `wt.live` (command, `{branch}`; exit 0 = live, retire refuses), `wt.proof` (command, `{branch}`, prints JSON with `landed_at` and `assembled_at`), `wt.push` (boolean).
   `wt add` pushes nothing by default; `--push` or `wt.push = true` pushes the new branch with upstream. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
+  `wt retire --branch REPO BRANCH` deletes BRANCH when it is an ancestor of origin/main (else main); in a repo with `.kit.toml` it first runs `wt.live` (exit 0 refuses) and also deletes a branch whose content is on origin/main (squash-landed) or that `wt.proof` shows landed, else it refuses naming the fix. The remote half takes the same proof. Without `.kit.toml`: ancestor only.
 - `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
 - `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.

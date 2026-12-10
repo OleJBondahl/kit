@@ -22,7 +22,7 @@ from kit_cli.wtlib.guards import (
     worktree_branches,
     worktree_parent,
 )
-from kit_cli.wtlib.proof import safe_to_remove
+from kit_cli.wtlib.proof import branch_content_on_main, check_not_live, row_proof, safe_to_remove
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,9 +37,16 @@ def _refuse_main_and_tags(repo: Path, branch: str) -> None:
         raise KitError(f"{branch} is also a tag; refusing")
 
 
-def _check_remote(repo: Path, branch: str, *, remote: bool) -> None:
-    """Z2: a remote branch goes only on --remote and only when origin/main contains it."""
-    if remote and has_ref(repo, f"refs/remotes/origin/{branch}") and not is_ancestor(repo, f"origin/{branch}", "origin/main"):
+def _contained(repo: Path, project: Project | None, rev: str, branch: str, base: str) -> bool:
+    """REV is an ancestor of BASE; with a PROJECT also when its content is on BASE or `wt.proof` shows BRANCH landed."""
+    if is_ancestor(repo, rev, base):
+        return True
+    return project is not None and (branch_content_on_main(repo, rev, base) or bool(row_proof(project, branch)))
+
+
+def _check_remote(repo: Path, branch: str, project: Project | None, *, remote: bool) -> None:
+    """Z2: a remote branch goes only on --remote and only when origin/main contains it (by ancestry, content or proof)."""
+    if remote and has_ref(repo, f"refs/remotes/origin/{branch}") and not _contained(repo, project, f"origin/{branch}", branch, "origin/main"):
         raise KitError(f"origin/{branch} is not contained in origin/main; the remote branch stays")
 
 
@@ -78,7 +85,7 @@ def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: boo
     branch = current_branch(target)
     if branch:
         _refuse_main_and_tags(primary, branch)
-        _check_remote(primary, branch, remote=remote)
+        _check_remote(primary, branch, project, remote=remote)
     if discard:
         write_discard(primary, target, state)
     store, day = primary / state / "archive.git", datetime.now().strftime("%Y%m%d")  # noqa: DTZ005 -- local stamp names an archive ref
@@ -94,20 +101,28 @@ def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: boo
 
 
 def retire_branch(repo: Path, branch: str, *, remote: bool) -> str:
-    """Delete BRANCH of REPO: local only when merged into origin/main (else main) and on no worktree; remote only with REMOTE and contained."""
+    """Delete BRANCH of REPO: only when contained in origin/main (else main) and on no worktree; remote only with REMOTE and contained.
+
+    With a `.kit.toml` the `wt.live` check runs first and content-landed work (or a `wt.proof`) counts as contained.
+    """
     _refuse_main_and_tags(repo, branch)
+    project = load_project(repo) if (repo / PROJECT_FILE).is_file() else None
+    if project:
+        check_not_live(project, branch)
     base = "origin/main" if has_ref(repo, "refs/remotes/origin/main") else "main"
     local = has_ref(repo, f"refs/heads/{branch}")
     if not local and not (remote and has_ref(repo, f"refs/remotes/origin/{branch}")):
         raise KitError(f"no branch {branch} in {repo}")
     if local and branch in worktree_branches(repo):
         raise KitError(f"{branch} is checked out in a worktree; retire that worktree first")
-    if local and not is_ancestor(repo, branch, base):
-        raise KitError(f"{branch} is not merged into {base}; nothing deleted")
-    _check_remote(repo, branch, remote=remote)
+    if local and not _contained(repo, project, branch, branch, base):
+        raise KitError(
+            f"{branch} is not merged into {base}, nor its content on it; land it, or give a `wt.proof` command in .kit.toml; nothing deleted"
+        )
+    _check_remote(repo, branch, project, remote=remote)
     note = "no archive (no .kit.toml in the repo)"
-    if (repo / PROJECT_FILE).is_file() and local:
-        state = state_name(repo, load_project(repo).state_dir)
+    if project and local:
+        state = state_name(repo, project.state_dir)
         archive_branch(repo, branch, repo / state / "archive.git")
         note = f"archived the tip in {state}/archive.git"
     if local:

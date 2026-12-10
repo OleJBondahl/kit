@@ -17,13 +17,18 @@ if TYPE_CHECKING:
     from kit_cli.config import Project
 
 
-def content_on_main(cwd: Path) -> bool:
-    """What HEAD changed since the merge base is on origin/main: the same paths, or every commit's patch-id (`git cherry`)."""
-    base = git("merge-base", "HEAD", "origin/main", cwd=cwd).strip()
-    paths = [p for p in git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", cwd=cwd).split("\0") if p]
-    if not paths or not git("--literal-pathspecs", "diff", "--no-renames", "--name-only", "origin/main", "HEAD", "--", *paths, cwd=cwd).strip():
+def branch_content_on_main(cwd: Path, rev: str, base: str = "origin/main") -> bool:
+    """What REV changed since its merge base with BASE is on BASE: the same paths, or every commit's patch-id (`git cherry`)."""
+    merge_base = git("merge-base", rev, base, cwd=cwd).strip()
+    paths = [p for p in git("diff", "--no-renames", "--name-only", "-z", merge_base, rev, cwd=cwd).split("\0") if p]
+    if not paths or not git("--literal-pathspecs", "diff", "--no-renames", "--name-only", base, rev, "--", *paths, cwd=cwd).strip():
         return True
-    return all(line.startswith("- ") for line in git("cherry", "origin/main", "HEAD", cwd=cwd).splitlines())
+    return all(line.startswith("- ") for line in git("cherry", base, rev, cwd=cwd).splitlines())
+
+
+def content_on_main(cwd: Path) -> bool:
+    """What HEAD changed since the merge base is on origin/main."""
+    return branch_content_on_main(cwd, "HEAD")
 
 
 def on_main(cwd: Path) -> bool:
