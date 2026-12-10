@@ -49,7 +49,7 @@ def plan(repo: Path, state: str, branch: str, reason: str) -> str:
 
 
 def keep(repo: Path, state: str, branch: str, reason: str, *, remote: bool = False) -> str:
-    """Bundle every ref a retire of BRANCH deletes, archive its tips, log day, ref, tip and REASON; returns the bundle path, tips and restore command."""
+    """Bundle every ref a retire of BRANCH deletes, archive its tips, log day, ref, tip and REASON; returns bundle, tips, restore."""
     if remote:
         _refresh(repo, branch)
     day = _day()
