@@ -8,8 +8,9 @@ package `kit_cli`, command `kit`. Standard library only at runtime; MIT licence.
 - kit mentions no repository, consumer, employer or person, no absolute home path and no cloud project, account, bucket or zone.
   A project fact arrives through `.kit.toml`; a machine fact through `~/.config/kit/config.toml`. Tests use invented names.
 - No text from a paid standard.
-- `just guards` scans every tracked file for the built-in home-path pattern and for the lists in the machine config
-  (`[guards] names = [...]`, `patterns = [...]`). The lists are never in this repository. A test plants a listed name and the scan reds.
+- `just guards` scans every tracked file and every commit message (`git log --all`) for the built-in patterns (home path, ruling id,
+  state folder path, designer file name) and for the lists in the machine config (`[guards] names = [...]`, `patterns = [...]`).
+  The lists are never in this repository. Tests plant a listed name, a ruling id and a designer name, and the scan reds.
 - One verb per job, flags as modifiers. Every verb has `--help`, a refusal test, and refuses a NAME that starts with "-" (exit 2).
 - A key exists in `.kit.toml` only when its value differs between repos or is a project command. The rest is a constant or derived.
 - kit imports no project code, and no project imports kit. The surface is the CLI: verbs, exit codes and `--json`.

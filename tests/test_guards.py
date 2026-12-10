@@ -42,3 +42,31 @@ def test_lists_load_from_machine_config(tmp_path: Path) -> None:
     cfg.write_text('[guards]\nnames = ["a"]\npatterns = ["b+"]\n')
     assert guards.load_lists(cfg) == (["a"], ["b+"])
     assert guards.load_lists(tmp_path / "none.toml") == ([], [])
+
+
+def _commit(root: Path, message: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", message], cwd=root, check=True
+    )
+
+
+def test_planted_name_in_a_commit_message_reds_the_scan(tmp_path: Path) -> None:
+    _git_repo(tmp_path)
+    _commit(tmp_path, "work " + "acme" + "corp")
+    hits = guards.scan(tmp_path, ["acme" + "corp"], [])
+    assert len(hits) == 1
+    assert hits[0].startswith("commit ")
+    assert hits[0].endswith(": acme" + "corp")
+
+
+def test_ruling_id_designer_name_and_state_path_are_refused_in_files(tmp_path: Path) -> None:
+    _git_repo(tmp_path)
+    ruling, state, designer = "R" + "5024", guards.STATE_PATH, "DESIGNER" + "-"
+    (tmp_path / "t.txt").write_text(f"{ruling}\n{state}x\n{designer}1\nR50\n")
+    assert [hit.rsplit(": ", 1)[1] for hit in guards.scan(tmp_path, [], [])] == [ruling, state, designer]
+
+
+def test_ruling_id_in_a_commit_message_reds_the_scan(tmp_path: Path) -> None:
+    _git_repo(tmp_path)
+    _commit(tmp_path, "rule " + "R" + "5024")
+    assert [hit.rsplit(": ", 1)[1] for hit in guards.scan(tmp_path, [], [])] == ["R" + "5024"]
