@@ -20,7 +20,7 @@ package `kit_cli`, command `kit`. Standard library only at runtime; MIT licence.
 
 `.kit.toml` at the git toplevel. Keys: `kit` (the pin), `state_dir`, `gate` (a command, or a list run in order, stopping at the
 first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`), `wt` (`live`, `branch`, `proof`, `push`),
-`ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key is refused.
+`ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key, top-level or inside a table, is refused.
 
 `~/.config/kit/config.toml` (or `$XDG_CONFIG_HOME/kit/config.toml`): per-user values: `[guards]`, `[sync]`, `repos` (the pin list).
 
@@ -72,4 +72,4 @@ last one. `{log}` in a gate command is substituted.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
 - `map`: `roots` (default `["src"]`).
 - Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
-- `pin set VERSION [REPO...]` edits `kit = ` and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from kit-cli==PIN kit` (guard `KIT_PINNED=1`; not for run-anywhere verbs).
+- `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from kit-cli==PIN kit` (guard `KIT_PINNED=1`; not for run-anywhere verbs).
