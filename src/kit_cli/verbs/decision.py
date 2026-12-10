@@ -8,7 +8,8 @@ record file exists:
 2. Every local and remote branch (`git for-each-ref`, then `git ls-tree`: no checkout, no fetch) of each repo scanned.
 3. Every `WORK-ORDER-*.md` in the state directory of each linked worktree (`git worktree list`) of each repo scanned.
 
-Repos scanned: the toplevel, and each path in `decision.also` (relative to the toplevel; each must be a git repository). A sibling
+Repos scanned: the toplevel, and each path in `decision.also` (relative to the primary checkout, the same from a linked worktree; each must be a
+git repository). A sibling
 reads its own `decision.dir` from its `.kit.toml` when it has one. Reading (3) is text scanning of prose: any mention shaped like a
 decision reference counts as taken, which is the conservative direction (skipping a free number is harmless).
 """
@@ -151,13 +152,20 @@ def collect_sightings(repos: list[Repo], prefix: str | None, state_dir: Path) ->
     return found
 
 
+def _primary_checkout(root: Path) -> Path:
+    """The main worktree of the repo holding ROOT: `decision.also` is written relative to it, from any linked worktree."""
+    paths = _worktree_paths(Repo(root, DEFAULT_DIR))
+    return paths[0] if paths else root
+
+
 def _sibling_repos(project: Project) -> list[Repo]:
+    base = _primary_checkout(project.root)
     repos = [Repo(project.root, str(project.get("decision.dir", DEFAULT_DIR)))]
     for entry in project.get("decision.also", []):
-        path = (project.root / str(entry)).resolve()
+        path = (base / str(entry)).resolve()
         top = toplevel(path) if path.is_dir() else None
         if top is None:
-            raise KitError(f"decision.also: {entry!r} is not a git repository (relative to {project.root})", REFUSED)
+            raise KitError(f"decision.also: {entry!r} is not a git repository (relative to {base})", REFUSED)
         sibling = load_project(top) if (top / ".kit.toml").is_file() else None
         decision_dir = str(sibling.get("decision.dir", DEFAULT_DIR)) if sibling is not None else DEFAULT_DIR
         repos.append(Repo(top, decision_dir))

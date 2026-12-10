@@ -97,6 +97,22 @@ def test_also_repo_is_scanned(repo: Path, tmp_path: Path, capsys) -> None:
     assert _next(repo, capsys)[1].splitlines()[0] == "0031"
 
 
+def test_also_repo_is_found_from_a_linked_worktree(repo: Path, tmp_path: Path, capsys) -> None:
+    sibling = tmp_path / "sib"
+    sibling.mkdir()
+    for argv in (["init", "-q", "-b", "main"], ["config", "user.email", "t@example.org"], ["config", "user.name", "T"]):
+        _git(sibling, *argv)
+    _decisions(sibling, "0030-elsewhere.md")
+    _git(sibling, "add", "docs")
+    _git(sibling, "commit", "-qm", "record")
+    (repo / ".kit.toml").write_text('kit = "0.1.1"\n[decision]\nalso = ["../sib"]\n')
+    _git(repo, "add", ".kit.toml")
+    _git(repo, "commit", "-qm", "kit file")
+    linked = tmp_path / "deeper" / "wt"
+    _git(repo, "worktree", "add", "-q", "-b", "order", str(linked))
+    assert _next(linked, capsys)[1].splitlines()[0] == "0031"
+
+
 def test_missing_also_repo_is_refused(repo: Path, capsys) -> None:
     (repo / ".kit.toml").write_text('kit = "0.1.1"\n[decision]\nalso = ["../nowhere"]\n')
     assert cli.main(["decision", "next"], ctx=Context(cwd=repo)) == REFUSED
