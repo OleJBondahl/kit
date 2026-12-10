@@ -1,0 +1,393 @@
+"""`kit wt`: every verb on hermetic repos (a clone of a non-bare origin), through `cli.main`."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from kit_cli import cli
+from kit_cli.config import Context
+from kit_cli.errors import USAGE
+from kit_cli.verbs import wt
+
+KIT_TOML = 'kit = "0.1.0"\n'
+
+
+def sh(cwd: Path, *argv: str) -> str:
+    return subprocess.run(argv, cwd=cwd, check=True, text=True, capture_output=True).stdout
+
+
+def commit(cwd: Path, name: str, text: str = "x\n", message: str = "work") -> None:
+    (cwd / name).write_text(text)
+    sh(cwd, "git", "add", name)
+    sh(cwd, "git", "commit", "-qm", message)
+
+
+@pytest.fixture(autouse=True)
+def identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "registry", lambda: {"wt": wt.VERBS})  # only this noun: other steps' modules may be half-written
+    for key, value in (("NAME", "t"), ("EMAIL", "t@example.org")):
+        for who in ("AUTHOR", "COMMITTER"):
+            monkeypatch.setenv(f"GIT_{who}_{key}", value)
+
+
+@pytest.fixture
+def clone(tmp_path: Path) -> Path:
+    """The primary checkout `tmp/acme` of `tmp/origin`; its worktrees go to `tmp/acme-wt`."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    sh(origin, "git", "init", "-q", "-b", "main")
+    sh(origin, "git", "config", "receive.denyCurrentBranch", "ignore")
+    (origin / ".gitignore").write_text(".kit-state/\n")
+    (origin / ".kit.toml").write_text(KIT_TOML)
+    commit(origin, "a.txt", "a\n", "init")
+    sh(origin, "git", "add", ".gitignore", ".kit.toml")
+    sh(origin, "git", "commit", "-qm", "config")
+    sh(tmp_path, "git", "clone", "-q", str(origin), "acme")
+    return tmp_path / "acme"
+
+
+def kit(cwd: Path, *argv: str, capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
+    capsys.readouterr()
+    code = cli.main(["wt", *argv], ctx=Context(cwd=cwd, env={}))
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def wt_dir(clone: Path, name: str) -> Path:
+    return clone.parent / "acme-wt" / name
+
+
+def land(clone: Path, branch: str) -> None:
+    """Merge BRANCH into main and push, so origin/main contains it."""
+    sh(clone, "git", "merge", "-q", "--no-edit", branch)
+    sh(clone, "git", "push", "-q", "origin", "main")
+
+
+def set_config(clone: Path, text: str) -> None:
+    (clone / ".kit.toml").write_text(KIT_TOML + text)
+
+
+def made(clone: Path, name: str, capsys: pytest.CaptureFixture[str], *extra: str) -> Path:
+    assert kit(clone, "add", name, *extra, capsys=capsys)[0] == 0
+    return wt_dir(clone, name)
+
+
+# --- add --------------------------------------------------------------------------------------------
+
+
+def test_add_makes_a_pushed_worktree_with_state_dir(clone: Path, capsys) -> None:
+    code, out, _ = kit(clone, "add", "box-fix", capsys=capsys)
+    target = wt_dir(clone, "box-fix")
+    assert (code, out) == (0, f"path: {target}\n")
+    assert sh(target, "git", "branch", "--show-current").strip() == "box-fix"
+    assert (target / ".kit-state").is_dir()
+    assert sh(clone, "git", "rev-parse", "--abbrev-ref", "box-fix@{upstream}").strip() == "origin/box-fix"
+
+
+def test_add_uses_the_branch_template_with_an_area(clone: Path, capsys) -> None:
+    set_config(clone, '[wt]\nbranch = "{area}/{name}"\n')
+    assert kit(clone, "add", "pump", "box-fix", capsys=capsys)[0] == 0
+    assert sh(wt_dir(clone, "box-fix"), "git", "branch", "--show-current").strip() == "pump/box-fix"
+
+
+def test_add_needs_an_area_exactly_when_the_template_has_one(clone: Path, capsys) -> None:
+    assert kit(clone, "add", "pump", "box-fix", capsys=capsys)[0] == USAGE
+    set_config(clone, '[wt]\nbranch = "{area}/{name}"\n')
+    assert kit(clone, "add", "box-fix", capsys=capsys)[0] == USAGE
+
+
+def test_add_at_makes_a_detached_scratch_worktree_and_pushes_nothing(clone: Path, capsys) -> None:
+    assert kit(clone, "add", "look", "--at", "HEAD", capsys=capsys)[0] == 0
+    target = wt_dir(clone, "scratch-look")
+    assert sh(target, "git", "branch", "--show-current").strip() == ""
+    assert sh(clone, "git", "branch", "-r", "--list", "origin/look").strip() == ""
+
+
+def test_add_from_a_path_works_in_another_repo(clone: Path, tmp_path: Path, capsys) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    assert kit(elsewhere, "add", "box-fix", "--repo", str(clone), capsys=capsys)[0] == 0
+    assert wt_dir(clone, "box-fix").is_dir()
+
+
+def test_add_refuses_a_taken_name_a_bad_base_and_a_worktree(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    code, _, err = kit(clone, "add", "box-fix", capsys=capsys)
+    assert code == 1
+    assert "already" in err
+    assert kit(clone, "add", "other", "--base", "nope", capsys=capsys)[0] == 1
+    code, _, err = kit(target, "add", "third", capsys=capsys)
+    assert (code, "inside a worktree" in err) == (1, True)
+
+
+def test_add_on_local_main_refuses_a_dirty_main_and_a_main_that_differs(clone: Path, capsys) -> None:
+    (clone / "a.txt").write_text("changed\n")
+    code, _, err = kit(clone, "add", "one", "--base", "main", capsys=capsys)
+    assert (code, "uncommitted" in err) == (1, True)
+    sh(clone, "git", "checkout", "-q", "a.txt")
+    commit(clone, "b.txt")
+    code, _, err = kit(clone, "add", "one", "--base", "main", capsys=capsys)
+    assert (code, "differs from origin/main" in err) == (1, True)
+
+
+def test_add_refuses_a_name_that_starts_with_a_dash_and_a_missing_config(clone: Path, repo: Path, capsys) -> None:
+    assert kit(clone, "add", "--", "-x", capsys=capsys)[0] == USAGE
+    code, _, err = kit(repo, "add", "one", capsys=capsys)
+    assert (code, ".kit.toml" in err) == (USAGE, True)
+
+
+# --- retire -----------------------------------------------------------------------------------------
+
+
+def test_retire_archives_then_removes_worktree_and_local_branch(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    (target / ".kit-state" / "notes.txt").write_text("keep\n")
+    commit(target, "b.txt")
+    sh(target, "git", "push", "-q")
+    land(clone, "box-fix")
+    code, out, _ = kit(clone, "retire", "box-fix", capsys=capsys)
+    assert code == 0
+    assert "retired box-fix: archived 1 files" in out
+    assert not target.exists()
+    assert sh(clone, "git", "branch", "--list", "box-fix").strip() == ""
+    assert (clone / ".kit-state" / "done" / "box-fix" / "notes.txt").read_text() == "keep\n"
+    refs = sh(clone / ".kit-state" / "archive.git", "git", "for-each-ref", "refs/archive")
+    assert "/box-fix\n" in refs
+    assert "/box-fix@origin\n" in refs
+    assert sh(clone, "git", "branch", "-r", "--list", "origin/box-fix").strip() != ""
+
+
+def test_retire_remote_deletes_origin_branch_only_when_contained(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    sh(target, "git", "push", "-q")
+    land(clone, "box-fix")
+    assert kit(clone, "retire", "box-fix", "--remote", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip() == ""
+
+
+def test_retire_refuses_a_remote_delete_when_origin_main_lacks_the_branch(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    set_config(clone, '[wt]\nproof = "echo \'{\\"landed_at\\": \\"x\\"}\'"\n')
+    commit(target, "b.txt")
+    sh(target, "git", "push", "-q")
+    code, _, err = kit(clone, "retire", "box-fix", "--remote", capsys=capsys)
+    assert (code, "not contained in origin/main" in err) == (1, True)
+    assert target.is_dir()
+
+
+def test_retire_refuses_commits_that_are_not_on_origin_main(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    code, _, err = kit(clone, "retire", "box-fix", capsys=capsys)
+    assert (code, "not on origin/main" in err) == (1, True)
+    assert target.is_dir()
+
+
+def test_retire_refuses_a_dirty_tree_and_untracked_files_unless_discard(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    (target / "a.txt").write_text("edit\n")
+    code, _, err = kit(clone, "retire", "box-fix", capsys=capsys)
+    assert (code, "uncommitted changes" in err) == (1, True)
+    sh(target, "git", "checkout", "-q", "a.txt")
+    (target / "new.txt").write_text("n\n")
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 1
+    (target / "new.txt").unlink()
+    (target / ".kit-state" / "ignored.txt").write_text("i\n")
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 0
+
+
+def test_retire_discard_writes_the_diff_before_removing(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    (target / "a.txt").write_text("edit\n")
+    (target / "new.txt").write_text("n\n")
+    assert kit(clone, "retire", "box-fix", "--discard", capsys=capsys)[0] == 0
+    record = next((clone / ".kit-state" / "archive").glob("*/box-fix.diff")).read_text()
+    assert "+edit" in record
+    assert "new.txt" in record
+    assert not target.exists()
+
+
+def test_retire_refuses_a_live_worktree(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    set_config(clone, '[wt]\nlive = "test {branch} = box-fix"\n')
+    code, _, err = kit(clone, "retire", "box-fix", capsys=capsys)
+    assert (code, "live work" in err) == (1, True)
+    assert target.is_dir()
+    set_config(clone, '[wt]\nlive = "false"\n')
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 0
+
+
+def test_retire_takes_the_proof_from_the_wt_proof_command(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    set_config(clone, "[wt]\nproof = \"echo '{}'\"\n")
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 1
+    set_config(clone, '[wt]\nproof = "printf \'{\\"assembled_at\\": \\"%s\\"}\' {branch}"\n')
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 0
+    assert not target.exists()
+
+
+def test_retire_a_scratch_worktree_and_a_folder_git_no_longer_lists(clone: Path, capsys) -> None:
+    assert kit(clone, "add", "look", "--at", "HEAD", capsys=capsys)[0] == 0
+    assert kit(clone, "retire", "scratch-look", capsys=capsys)[0] == 0
+    ghost = wt_dir(clone, "ghost")
+    (ghost / ".kit-state").mkdir(parents=True)
+    (ghost / ".kit-state" / "n.txt").write_text("n\n")
+    code, out, _ = kit(clone, "retire", "ghost", capsys=capsys)
+    assert (code, ghost.exists(), (clone / ".kit-state" / "done" / "ghost" / "n.txt").is_file()) == (0, False, True)
+    assert "retired ghost" in out
+
+
+def test_retire_works_from_inside_another_worktree_and_refuses_an_unknown_folder(clone: Path, capsys) -> None:
+    made(clone, "one", capsys)
+    other = made(clone, "two", capsys)
+    assert kit(other, "retire", "one", capsys=capsys)[0] == 0
+    code, _, err = kit(clone, "retire", "nothing", capsys=capsys)
+    assert (code, "not a worktree folder" in err) == (1, True)
+
+
+def test_retire_refuses_a_dash_name_a_bad_name_and_a_missing_config(clone: Path, repo: Path, capsys) -> None:
+    assert kit(clone, "retire", "--", "-x", capsys=capsys)[0] == USAGE
+    assert kit(clone, "retire", "Bad_Name", capsys=capsys)[0] == USAGE
+    code, _, err = kit(repo, "retire", "one", capsys=capsys)
+    assert (code, ".kit.toml" in err) == (USAGE, True)
+
+
+# --- retire --branch --------------------------------------------------------------------------------
+
+
+def test_retire_branch_deletes_a_merged_branch_anywhere_without_a_config(repo: Path, tmp_path: Path, capsys) -> None:
+    sh(repo, "git", "branch", "done")
+    code, out, _ = kit(tmp_path, "retire", "--branch", str(repo), "done", capsys=capsys)
+    assert (code, "no .kit.toml" in out) == (0, True)
+    assert sh(repo, "git", "branch", "--list", "done").strip() == ""
+
+
+def test_retire_branch_archives_the_tip_when_the_repo_has_a_config(clone: Path, tmp_path: Path, capsys) -> None:
+    sh(clone, "git", "branch", "done")
+    code, out, _ = kit(tmp_path, "retire", "--branch", str(clone), "done", capsys=capsys)
+    assert (code, "archive.git" in out) == (0, True)
+    assert "refs/archive" in sh(clone / ".kit-state" / "archive.git", "git", "for-each-ref")
+
+
+def test_retire_branch_refuses_unmerged_checked_out_main_and_tags(clone: Path, tmp_path: Path, capsys) -> None:
+    sh(clone, "git", "switch", "-q", "-c", "ahead")
+    commit(clone, "b.txt")
+    sh(clone, "git", "switch", "-q", "main")
+    assert kit(tmp_path, "retire", "--branch", str(clone), "ahead", capsys=capsys)[0] == 1
+    target = made(clone, "box-fix", capsys)
+    code, _, err = kit(tmp_path, "retire", "--branch", str(clone), "box-fix", capsys=capsys)
+    assert (code, "worktree" in err) == (1, True)
+    assert target.is_dir()
+    assert kit(tmp_path, "retire", "--branch", str(clone), "main", capsys=capsys)[0] == 1
+    sh(clone, "git", "tag", "v1")
+    sh(clone, "git", "branch", "v1")
+    assert kit(tmp_path, "retire", "--branch", str(clone), "v1", capsys=capsys)[0] == 1
+
+
+def test_retire_branch_remote_needs_the_flag_and_containment(clone: Path, tmp_path: Path, capsys) -> None:
+    sh(clone, "git", "branch", "done")
+    sh(clone, "git", "push", "-q", "origin", "done")
+    assert kit(tmp_path, "retire", "--branch", str(clone), "done", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "done").strip() != ""
+    assert kit(tmp_path, "retire", "--branch", str(clone), "done", "--remote", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "done").strip() == ""
+    sh(clone, "git", "switch", "-q", "-c", "ahead")
+    commit(clone, "b.txt")
+    sh(clone, "git", "push", "-q", "origin", "ahead")
+    sh(clone, "git", "switch", "-q", "main")
+    sh(clone, "git", "branch", "-D", "ahead")
+    code, _, err = kit(tmp_path, "retire", "--branch", str(clone), "ahead", "--remote", capsys=capsys)
+    assert (code, "not contained" in err) == (1, True)
+
+
+def test_retire_branch_refuses_a_dash_name(clone: Path, capsys) -> None:
+    assert kit(clone, "retire", "--branch", "--", str(clone), "-x", capsys=capsys)[0] == USAGE
+
+
+# --- take, restore, pick, sync ----------------------------------------------------------------------
+
+
+def other_branch(clone: Path, name: str, file: str, text: str) -> str:
+    sh(clone, "git", "switch", "-q", "-c", name)
+    commit(clone, file, text, name)
+    sha = sh(clone, "git", "rev-parse", "HEAD").strip()
+    sh(clone, "git", "switch", "-q", "main")
+    return sha
+
+
+def test_take_restores_paths_from_a_ref_and_restore_discards_edits(clone: Path, capsys) -> None:
+    other_branch(clone, "src", "a.txt", "from src\n")
+    target = made(clone, "box-fix", capsys)
+    code, out, _ = kit(target, "take", "src", "a.txt", capsys=capsys)
+    assert (code, out) == (0, "M  a.txt\n")
+    assert (target / "a.txt").read_text() == "from src\n"
+    code, out, _ = kit(target, "restore", "a.txt", capsys=capsys)
+    assert (code, out, (target / "a.txt").read_text()) == (0, "", "a\n")
+
+
+def test_take_and_restore_refuse_the_primary_checkout_main_and_edits_over_the_paths(clone: Path, capsys) -> None:
+    other_branch(clone, "src", "a.txt", "from src\n")
+    code, _, err = kit(clone, "take", "src", "a.txt", capsys=capsys)
+    assert (code, "primary checkout" in err) == (1, True)
+    assert kit(clone, "restore", "a.txt", capsys=capsys)[0] == 1
+    target = made(clone, "box-fix", capsys)
+    (target / "a.txt").write_text("edit\n")
+    code, _, err = kit(target, "take", "src", "a.txt", capsys=capsys)
+    assert (code, "uncommitted" in err) == (1, True)
+    assert kit(target, "take", "nope", "b.txt", capsys=capsys)[0] == 1
+    sh(target, "git", "checkout", "-q", "a.txt")
+    sh(target, "git", "switch", "-q", "--detach", "HEAD")
+    assert kit(target, "restore", "a.txt", capsys=capsys)[0] == 1
+
+
+def test_pick_applies_commits_and_a_conflict_exits_3_with_the_files(clone: Path, capsys) -> None:
+    sha = other_branch(clone, "src", "b.txt", "b\n")
+    target = made(clone, "box-fix", capsys)
+    code, out, _ = kit(target, "pick", sha, capsys=capsys)
+    assert (code, "picked 1 commit(s)" in out) == (0, True)
+    clash = other_branch(clone, "clash", "b.txt", "other\n")
+    code, _, err = kit(target, "pick", clash, capsys=capsys)
+    assert (code, "b.txt" in err) == (3, True)
+
+
+def test_pick_refuses_merges_empty_ranges_the_primary_and_a_bad_rev(clone: Path, capsys) -> None:
+    other_branch(clone, "src", "b.txt", "b\n")
+    sh(clone, "git", "merge", "-q", "--no-ff", "-m", "merge", "src")
+    target = made(clone, "box-fix", capsys)
+    code, _, err = kit(target, "pick", "HEAD..HEAD", capsys=capsys)
+    assert (code, "empty range" in err) == (1, True)
+    assert kit(target, "pick", "nope", capsys=capsys)[0] == 1
+    merge = sh(clone, "git", "rev-parse", "main").strip()
+    assert "merge commits" in kit(target, "pick", merge, capsys=capsys)[2]
+    assert kit(clone, "pick", "HEAD", capsys=capsys)[0] == 1
+
+
+def test_sync_merges_origin_main_and_reports_a_conflict_with_exit_3(clone: Path, tmp_path: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    assert kit(target, "sync", capsys=capsys)[1] == "already up to date\n"
+    elsewhere = tmp_path / "elsewhere"
+    sh(tmp_path, "git", "clone", "-q", str(tmp_path / "origin"), str(elsewhere))
+    commit(elsewhere, "c.txt")
+    sh(elsewhere, "git", "push", "-q", "origin", "main")
+    code, out, _ = kit(target, "sync", capsys=capsys)
+    assert (code, "1 file changed" in out, (target / "c.txt").is_file()) == (0, True, True)
+    commit(elsewhere, "d.txt", "theirs\n")
+    sh(elsewhere, "git", "push", "-q", "origin", "main")
+    commit(target, "d.txt", "ours\n")
+    code, _, err = kit(target, "sync", capsys=capsys)
+    assert (code, "d.txt" in err) == (3, True)
+
+
+def test_sync_refuses_the_primary_checkout(clone: Path, capsys) -> None:
+    assert kit(clone, "sync", capsys=capsys)[0] == 1
+
+
+@pytest.mark.parametrize("argv", [("take", "HEAD", "a.txt"), ("sync",), ("pick", "HEAD"), ("restore", "a.txt")])
+def test_every_git_verb_needs_a_config_and_refuses_a_dash_name(argv: tuple[str, ...], clone: Path, repo: Path, capsys) -> None:
+    code, _, err = kit(repo, *argv, capsys=capsys)
+    assert (code, ".kit.toml" in err) == (USAGE, True)
+    if argv[0] != "sync":
+        assert kit(clone, argv[0], "--", *(["-x"] if argv[0] != "take" else ["HEAD", "-x"]), capsys=capsys)[0] == USAGE
