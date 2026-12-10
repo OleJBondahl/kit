@@ -17,7 +17,7 @@ def commit_all(repo):
 
 
 def test_pin_set_commits_on_branch(repo, capsys) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.1.0"\n# keep\ngate = "just ci"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.1"\n# keep\ngate = "just ci"\n')
     commit_all(repo)
     assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == 0
     assert "kit-pin-0.2.0" in capsys.readouterr().out
@@ -37,7 +37,7 @@ def test_pin_set_creates_key_and_uses_machine_repos(repo) -> None:
 
 
 def test_pin_set_refuses_dirty_and_existing_branch(repo) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.1.0"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.1"\n')
     assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == REFUSED
     commit_all(repo)
     subprocess.run(["git", "branch", "kit-pin-0.2.0"], cwd=repo, check=True)
@@ -60,7 +60,7 @@ class Fake:
 
 @pytest.fixture
 def pinned(repo, monkeypatch):
-    (repo / ".kit.toml").write_text('kit = "0.1.0"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.1"\n')
     fake = Fake()
     monkeypatch.setattr(pin_exec, "runner", fake)
     monkeypatch.setattr(pin_exec, "__version__", "0.2.0")

@@ -14,7 +14,7 @@ from kit_cli.verbs import hook
 
 @pytest.fixture
 def kit_repo(repo: Path) -> Path:
-    (repo / ".kit.toml").write_text('kit = "0.1.0"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.1"\n')
     return repo
 
 
@@ -69,7 +69,7 @@ def test_no_cwd_keeps_general_denies() -> None:
 
 
 def test_project_rows_from_kit_toml(kit_repo) -> None:
-    (kit_repo / ".kit.toml").write_text('kit = "0.1.0"\n[hook.verbs]\n"rm -rf staged" = "use `just unstage`."\n')
+    (kit_repo / ".kit.toml").write_text('kit = "0.1.1"\n[hook.verbs]\n"rm -rf staged" = "use `just unstage`."\n')
     assert "just unstage" in decide("rm -rf staged", kit_repo)
     assert "just unstage" not in decide("rm -rf other", kit_repo)
 
@@ -238,7 +238,7 @@ def test_copy_from_primary_inside_a_linked_worktree(kit_repo, tmp_path) -> None:
     assert copies_tracked_from_primary(["cp", str(kit_repo / "a.txt"), "."], str(linked))
     assert not copies_tracked_from_primary(["cp", str(kit_repo / "new.txt"), "."], str(linked))
     assert not copies_tracked_from_primary(["cp", "a.txt", "b.txt"], str(kit_repo))
-    (linked / ".kit.toml").write_text('kit = "0.1.0"\n')
+    (linked / ".kit.toml").write_text('kit = "0.1.1"\n')
     assert "kit wt take" in decide(f"cp {kit_repo / 'a.txt'} .", linked)
 
 

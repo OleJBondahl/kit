@@ -54,7 +54,7 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _project(repo: Path, toml: str = 'kit = "0.1.0"\n') -> None:
+def _project(repo: Path, toml: str = 'kit = "0.1.1"\n') -> None:
     (repo / ".kit.toml").write_text(toml)
     _write(repo / CORE_PATH, CORE)
     _write(repo / "src/acme/__init__.py", '"""Acme."""\n')
@@ -111,7 +111,7 @@ def test_show_prints_each_kind_of_def_with_its_fields(repo: Path, capsys: pytest
 
 
 def test_show_reads_the_folders_of_map_roots(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _project(repo, 'kit = "0.1.0"\n[map]\nroots = ["lib"]\n')
+    _project(repo, 'kit = "0.1.1"\n[map]\nroots = ["lib"]\n')
     assert _run(repo, "show") == 0
     assert [text.split("\t")[1] for text in _lines(capsys)] == ["helper"]
 
@@ -127,7 +127,7 @@ def test_query_is_a_case_insensitive_regex_over_name_and_doc(repo: Path, capsys:
 
 
 def test_pkg_limits_the_map_and_names_a_missing_package(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _project(repo, 'kit = "0.1.0"\n[map]\nroots = ["src", "lib"]\n')
+    _project(repo, 'kit = "0.1.1"\n[map]\nroots = ["src", "lib"]\n')
     assert _run(repo, "show", "--pkg", "other") == 0
     assert [text.split("\t")[1] for text in _lines(capsys)] == ["helper"]
     assert _run(repo, "show", "--pkg", "nope") == 0
@@ -157,7 +157,7 @@ def test_show_without_kit_toml_exits_2_naming_it(repo: Path, capsys: pytest.Capt
 
 
 def test_show_refuses_a_bad_map_roots_value(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _project(repo, 'kit = "0.1.0"\n[map]\nroots = "src"\n')
+    _project(repo, 'kit = "0.1.1"\n[map]\nroots = "src"\n')
     assert _run(repo, "show") == 2
     assert "map.roots must be a list of folder names" in capsys.readouterr().err
 
