@@ -2,7 +2,7 @@ name: publish
 
 on:
   push:
-    tags: ["v*.*.*"]
+    tags: ["never-until-pypi-publisher"]  # re-enable `v*.*.*` once the PyPI trusted publisher exists
 
 permissions:
   contents: read
