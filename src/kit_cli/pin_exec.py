@@ -16,7 +16,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GUARD = "KIT_PINNED"
-RUN_ANYWHERE = (("git", "show"), ("git", "contains"), ("wait",), ("proc", "stop"), ("hook", "deny"))
+PIN_SOURCE = "git+https://github.com/OleJBondahl/kit@v{version}"  # the one place to switch to PyPI: `kit-cli=={version}`
+RUN_ANYWHERE = (("pin", "set"), ("git", "show"), ("git", "contains"), ("wait",), ("proc", "stop"), ("hook", "deny"))
 
 
 def default_runner(argv: list[str], env: Mapping[str, str], *, capture: bool) -> tuple[int, str]:
@@ -49,10 +50,13 @@ def maybe_reexec(args: Sequence[str], cwd: Path, env: Mapping[str, str]) -> int 
     if pin is None or pin == __version__:
         return None
     pinned = {**env, GUARD: "1"}
-    base = ["uvx", "--from", f"kit-cli=={pin}", "kit"]
+    base = ["uvx", "--from", PIN_SOURCE.format(version=pin), "kit"]
     code, out = runner([*base, "--version"], pinned, capture=True)
     if code != 0:
-        sys.stderr.write(f"kit: cannot run the pinned kit {pin} (not on PyPI or no network); fix the pin with `kit pin set X.Y.Z`\n")
+        sys.stderr.write(
+            f"kit: cannot run the pinned kit {pin} ({PIN_SOURCE.format(version=pin)}: no such tag or no network); "
+            "fix the pin with `kit pin set X.Y.Z`\n"
+        )
         return REFUSED
     if list(args) == ["--version"]:
         sys.stdout.write(out)

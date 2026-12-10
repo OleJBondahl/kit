@@ -83,4 +83,4 @@ a conflict exits 3 and is left in progress.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
 - `map`: `roots` (default `["src"]`).
 - Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
-- `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from kit-cli==PIN kit` (guard `KIT_PINNED=1`; not for run-anywhere verbs).
+- `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from git+https://github.com/OleJBondahl/kit@vPIN kit` (the public tag; `pin_exec.PIN_SOURCE` is the one place to switch to PyPI) (guard `KIT_PINNED=1`; not for run-anywhere verbs and never for `pin set`).

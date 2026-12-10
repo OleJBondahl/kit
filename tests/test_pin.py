@@ -72,7 +72,7 @@ def test_version_prints_the_pin(pinned, capsys) -> None:
     assert cli.main(["--version"], ctx=ctx_of(repo)) == 0
     assert capsys.readouterr().out == "kit 0.1.0\n"
     argv, env = fake.calls[0]
-    assert "kit-cli==0.1.0" in argv
+    assert "git+https://github.com/OleJBondahl/kit@v0.1.0" in argv
     assert env["KIT_PINNED"] == "1"
 
 
@@ -93,6 +93,12 @@ def test_run_anywhere_verbs_not_reexeced(pinned) -> None:
     repo, fake = pinned
     for args in (["hook", "deny"], ["wait"], ["git", "show"], ["proc", "stop"]):
         assert pin_exec.maybe_reexec(args, repo, {}) is None
+    assert not fake.calls
+
+
+def test_pin_set_is_never_reexeced(pinned) -> None:
+    repo, fake = pinned
+    assert pin_exec.maybe_reexec(["pin", "set", "0.2.0"], repo, {}) is None
     assert not fake.calls
 
 
