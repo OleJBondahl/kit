@@ -34,10 +34,11 @@ def _setup_add(parser: argparse.ArgumentParser) -> None:
         "--base", default="origin/main", help="commit to branch from (default origin/main); the local `main` must be clean and equal origin/main"
     )
     where.add_argument("--at", metavar="REV", help="a detached, read-only scratch worktree `scratch-NAME` at REV: no branch, no push")
+    parser.add_argument("--push", action="store_true", help="push the new branch to origin with upstream (default: no push, or `wt.push = true`)")
     parser.add_argument("--repo", metavar="PATH", help="another clone (a path); default is the working directory")
     parser.description = (
-        "Add a worktree `<repo>-wt/NAME` on branch `wt.branch` (default NAME), pushed with upstream. Refuses inside a worktree. "
-        "No fetch is run: origin/main is as last fetched."
+        "Add a worktree `<repo>-wt/NAME` on branch `wt.branch` (default NAME), pushed with upstream only with --push or `wt.push = true`. "
+        "Refuses inside a worktree. No fetch is run: origin/main is as last fetched."
     )
 
 
@@ -47,13 +48,19 @@ def _run_add(namespace: argparse.Namespace, ctx: Context) -> int:
     template = str(project.get("wt.branch", create.DEFAULT_TEMPLATE))
     area, name = (namespace.words[0], namespace.words[1]) if len(namespace.words) == 2 else (None, namespace.words[0])  # noqa: PLR2004 -- AREA NAME
     state = state_name(top, project.state_dir)
+    push = project.get("wt.push", False)
+    if not isinstance(push, bool):
+        raise KitError("wt.push must be true or false", USAGE)
     if namespace.at:
+        if namespace.push:
+            raise KitError("--at pushes nothing: drop --push", USAGE)
         if area is not None and "{area}" not in template:
             raise KitError(f"wt.branch is {template!r}: it has no {{area}}, give NAME only", USAGE)
         check_name("NAME", name)
         target = create.add_scratch(top, name, namespace.at, state)
     else:
-        target = create.add(top, create.branch_name(template, area, name), name, namespace.base, state)
+        push = namespace.push or push
+        target = create.add(top, create.branch_name(template, area, name), name, namespace.base, state, push)
     sys.stdout.write(f"path: {target}\n")
     return 0
 

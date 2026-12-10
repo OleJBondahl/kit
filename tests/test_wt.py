@@ -76,13 +76,39 @@ def made(clone: Path, name: str, capsys: pytest.CaptureFixture[str], *extra: str
 # --- add --------------------------------------------------------------------------------------------
 
 
-def test_add_makes_a_pushed_worktree_with_state_dir(clone: Path, capsys) -> None:
+def test_add_makes_a_worktree_with_state_dir_and_pushes_nothing_by_default(clone: Path, capsys) -> None:
     code, out, _ = kit(clone, "add", "box-fix", capsys=capsys)
     target = wt_dir(clone, "box-fix")
     assert (code, out) == (0, f"path: {target}\n")
     assert sh(target, "git", "branch", "--show-current").strip() == "box-fix"
     assert (target / ".kit-state").is_dir()
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip() == ""
+    assert subprocess.run(["git", "config", "--get", "branch.box-fix.merge"], cwd=clone, check=False).returncode == 1
+
+
+def test_add_push_flag_pushes_with_upstream_to_a_bare_remote(clone: Path, tmp_path: Path, capsys) -> None:
+    remote = tmp_path / "remote.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", str(remote))
+    sh(clone, "git", "remote", "set-url", "origin", str(remote))
+    sh(clone, "git", "push", "-q", "origin", "main")
+    assert kit(clone, "add", "box-fix", "--push", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "ls-remote", "--heads", str(remote), "box-fix").strip() != ""
     assert sh(clone, "git", "rev-parse", "--abbrev-ref", "box-fix@{upstream}").strip() == "origin/box-fix"
+
+
+def test_wt_push_key_pushes_without_the_flag(clone: Path, capsys) -> None:
+    set_config(clone, "[wt]\npush = true\n")
+    made(clone, "box-fix", capsys)
+    assert sh(clone, "git", "rev-parse", "--abbrev-ref", "box-fix@{upstream}").strip() == "origin/box-fix"
+
+
+def test_push_key_must_be_a_boolean_and_push_flag_is_refused_with_at(clone: Path, capsys) -> None:
+    set_config(clone, '[wt]\npush = "yes"\n')
+    code, _, err = kit(clone, "add", "box-fix", capsys=capsys)
+    assert (code, "wt.push must be true or false" in err) == (USAGE, True)
+    set_config(clone, "")
+    code, _, err = kit(clone, "add", "look", "--at", "HEAD", "--push", capsys=capsys)
+    assert (code, "--at pushes nothing" in err) == (USAGE, True)
 
 
 def test_add_uses_the_branch_template_with_an_area(clone: Path, capsys) -> None:
@@ -141,7 +167,7 @@ def test_add_refuses_a_name_that_starts_with_a_dash_and_a_missing_config(clone: 
 
 
 def test_retire_archives_then_removes_worktree_and_local_branch(clone: Path, capsys) -> None:
-    target = made(clone, "box-fix", capsys)
+    target = made(clone, "box-fix", capsys, "--push")
     (target / ".kit-state" / "notes.txt").write_text("keep\n")
     commit(target, "b.txt")
     sh(target, "git", "push", "-q")
@@ -159,7 +185,7 @@ def test_retire_archives_then_removes_worktree_and_local_branch(clone: Path, cap
 
 
 def test_retire_remote_deletes_origin_branch_only_when_contained(clone: Path, capsys) -> None:
-    target = made(clone, "box-fix", capsys)
+    target = made(clone, "box-fix", capsys, "--push")
     commit(target, "b.txt")
     sh(target, "git", "push", "-q")
     land(clone, "box-fix")
@@ -168,7 +194,7 @@ def test_retire_remote_deletes_origin_branch_only_when_contained(clone: Path, ca
 
 
 def test_retire_refuses_a_remote_delete_when_origin_main_lacks_the_branch(clone: Path, capsys) -> None:
-    target = made(clone, "box-fix", capsys)
+    target = made(clone, "box-fix", capsys, "--push")
     set_config(clone, '[wt]\nproof = "echo \'{\\"landed_at\\": \\"x\\"}\'"\n')
     commit(target, "b.txt")
     sh(target, "git", "push", "-q")

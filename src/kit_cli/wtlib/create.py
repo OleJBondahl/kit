@@ -52,8 +52,8 @@ def _make(primary: Path, target: Path, state: str, *args: str) -> Path:
     return target
 
 
-def add(cwd: Path, branch: str, name: str, base: str, state: str) -> Path:
-    """Branch BRANCH at BASE in `<repo>-wt/NAME`, pushed with upstream; refuses a taken name, a bad BASE, a dirty or stale local `main`."""
+def add(cwd: Path, branch: str, name: str, base: str, state: str, push: bool) -> Path:
+    """Branch BRANCH at BASE in `<repo>-wt/NAME`, pushed with upstream only when PUSH; refuses a taken name, a bad BASE, a dirty or stale local `main`."""
     primary = primary_of(cwd)
     if in_worktree(cwd):
         raise KitError("inside a worktree; run `kit wt add` in the primary checkout")
@@ -64,7 +64,8 @@ def add(cwd: Path, branch: str, name: str, base: str, state: str) -> Path:
         raise KitError(f"branch {branch!r} already exists")
     target = worktree_parent(primary) / name
     _make(primary, target, state, "--no-track", "-b", branch, str(target), sha)
-    git("push", "-q", "-u", "origin", branch, cwd=target)
+    if push:
+        git("push", "-q", "-u", "origin", branch, cwd=target)
     return target
 
 

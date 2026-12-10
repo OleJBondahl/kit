@@ -18,7 +18,7 @@ package `kit_cli`, command `kit`. Standard library only at runtime; MIT licence.
 ## Config
 
 `.kit.toml` at the git toplevel. Keys: `kit` (the pin), `state_dir`, `gate` (a command, or a list run in order, stopping at the
-first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`, `root_lines`), `wt` (`live`, `branch`, `proof`),
+first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`, `root_lines`), `wt` (`live`, `branch`, `proof`, `push`),
 `ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key is refused.
 
 `~/.config/kit/config.toml` (or `$XDG_CONFIG_HOME/kit/config.toml`): per-user values: `[guards]`, `[sync]`, `repos` (the pin list).
@@ -64,8 +64,8 @@ last one. `{log}` in a gate command is substituted.
 
 ## Keys by verb
 
-- `wt`: `wt.branch` (template, `{area}` and `{name}`), `wt.live` (command, `{branch}`; exit 0 = live, retire refuses), `wt.proof` (command, `{branch}`, prints JSON with `landed_at` and `assembled_at`).
-  `wt add` pushes the new branch with upstream, as the source did. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
+- `wt`: `wt.branch` (template, `{area}` and `{name}`), `wt.live` (command, `{branch}`; exit 0 = live, retire refuses), `wt.proof` (command, `{branch}`, prints JSON with `landed_at` and `assembled_at`), `wt.push` (boolean).
+  `wt add` pushes nothing by default; `--push` or `wt.push = true` pushes the new branch with upstream. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
 - `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
 - `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
