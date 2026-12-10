@@ -496,6 +496,15 @@ def test_restore_twice_succeeds_and_the_trees_are_equal(box: Box, tmp_path: Path
     assert sorted(p.name for p in got.iterdir()) == ["current", "inside", "real"]
 
 
+def test_an_absent_clone_is_left_alone_and_not_refused(box: Box, capsys) -> None:
+    config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
+    config.write_text(config.read_text().replace('clones = ["acme-dev"]', 'clones = ["acme-dev", "gone-dev"]'))
+    assert box.kit("sync", "push") == 0
+    out = capsys.readouterr().out
+    assert any(line.startswith("absent") and "gone-dev" in line for line in out.splitlines())
+    assert (box.repo / "acme-dev" / ".kit-state" / "tick.log").is_file()
+
+
 @pytest.mark.parametrize("verb", ["push", "restore"])
 def test_a_clone_without_project_file_is_refused_by_name(box: Box, capsys, verb: str) -> None:
     (box.root / "acme-dev" / ".kit.toml").unlink()

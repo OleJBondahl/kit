@@ -120,7 +120,9 @@ def settings(ctx: Context, root_arg: str | None) -> Settings:
 
 
 def clone_state_name(clone: Path) -> str:
-    """The `state_dir` of the clone's own `.kit.toml`; a clone without one is refused by name."""
+    """The `state_dir` of the clone's own `.kit.toml`; a present clone without one is refused by name, an absent one takes the default."""
+    if not clone.is_dir():
+        return DEFAULT_STATE_DIR
     if not (clone / PROJECT_FILE).is_file():
         raise KitError(f"clone {clone.name} has no {PROJECT_FILE} at {clone}: add {PROJECT_FILE} with state_dir", USAGE)
     return str(load_project(clone).get("state_dir", DEFAULT_STATE_DIR))
