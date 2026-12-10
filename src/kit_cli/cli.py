@@ -7,7 +7,7 @@ import importlib
 import sys
 from typing import TYPE_CHECKING, NamedTuple
 
-from kit_cli import __version__
+from kit_cli import __version__, pin_exec
 from kit_cli.config import Context
 from kit_cli.errors import USAGE, KitError
 
@@ -82,6 +82,10 @@ def verb_name(noun: str, name: str) -> str:
 
 def main(argv: Sequence[str] | None = None, ctx: Context | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    where = ctx or Context()
+    pinned = pin_exec.maybe_reexec(args, where.cwd, where.env)
+    if pinned is not None:
+        return pinned
     nouns = registry()
     if args[:1] == ["--version"]:
         sys.stdout.write(f"kit {__version__}\n")
@@ -95,7 +99,7 @@ def main(argv: Sequence[str] | None = None, ctx: Context | None = None) -> int:
     name = "" if "" in nouns[args[0]] else args[1]
     namespace = parser_for(args[0], name, verb).parse_args(verb_args)
     try:
-        return verb.run(namespace, ctx or Context())
+        return verb.run(namespace, where)
     except KitError as error:
         sys.stderr.write(f"kit: {error}\n")
         return error.code
