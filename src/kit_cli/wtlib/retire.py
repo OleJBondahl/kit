@@ -165,7 +165,7 @@ def retire_branch(repo: Path, branch: str, *, remote: bool, dry_run: bool = Fals
         extra = f"; {keepsake.plan(repo, state, branch, why)}" if why else ""
         return f"would retire {branch}: {_plan_branch(repo, project, branch, local=local, remote=remote)}{extra}"
     if why:
-        note = keepsake.keep(repo, state, branch, why)
+        note = keepsake.keep(repo, state, branch, why, remote=remote)
     elif project and local:
         archive_branch(repo, branch, repo / state / "archive.git")
         note = f"archived the tip in {state}/archive.git"

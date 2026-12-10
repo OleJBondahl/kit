@@ -683,6 +683,39 @@ def test_discard_remote_only_branch_is_bundled_and_restorable(clone: Path, tmp_p
     assert sh(clone, "git", "rev-parse", "ahead").strip() == sha
 
 
+def test_discard_remote_bundles_both_tips_when_local_and_origin_differ(clone: Path, tmp_path: Path, capsys) -> None:
+    remote_sha = other_branch(clone, "ahead", "b.txt", "b\n")
+    sh(clone, "git", "push", "-q", "origin", "ahead")
+    sh(clone, "git", "switch", "-q", "ahead")
+    commit(clone, "c.txt", "c\n", "local only")
+    local_sha = sh(clone, "git", "rev-parse", "HEAD").strip()
+    sh(clone, "git", "switch", "-q", "main")
+    code, out, _ = discard(clone, tmp_path, capsys, "ahead", "--remote", "--reason", "r")
+    assert (code, local_sha in out, remote_sha in out) == (0, True, True)
+    bundle = next((clone / ".kit-state" / "archive").glob("*/ahead.bundle"))
+    heads = sh(clone, "git", "bundle", "list-heads", str(bundle))
+    assert (local_sha in heads, remote_sha in heads) == (True, True)
+    assert kit(tmp_path, "restore-archive", str(clone), "ahead", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "rev-parse", "ahead").strip() == local_sha
+    assert kit(tmp_path, "restore-archive", str(clone), "ahead@origin", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "rev-parse", "ahead@origin").strip() == remote_sha
+
+
+def test_discard_remote_fetches_so_the_tip_kept_is_the_tip_deleted(clone: Path, tmp_path: Path, capsys) -> None:
+    other_branch(clone, "ahead", "b.txt", "b\n")
+    sh(clone, "git", "push", "-q", "origin", "ahead")
+    other = tmp_path / "other"
+    sh(tmp_path, "git", "clone", "-q", sh(clone, "git", "remote", "get-url", "origin").strip(), str(other))
+    sh(other, "git", "switch", "-q", "ahead")
+    commit(other, "d.txt", "d\n", "pushed elsewhere")
+    sh(other, "git", "push", "-q", "origin", "ahead")
+    newest = sh(other, "git", "rev-parse", "HEAD").strip()
+    code, out, _ = discard(clone, tmp_path, capsys, "ahead", "--remote", "--reason", "r")
+    assert (code, newest in out) == (0, True)
+    bundle = next((clone / ".kit-state" / "archive").glob("*/ahead.bundle"))
+    assert newest in sh(clone, "git", "bundle", "list-heads", str(bundle))
+
+
 def test_discard_without_remote_leaves_origin_and_dry_run_writes_nothing(clone: Path, tmp_path: Path, capsys) -> None:
     other_branch(clone, "ahead", "b.txt", "b\n")
     sh(clone, "git", "push", "-q", "origin", "ahead")
