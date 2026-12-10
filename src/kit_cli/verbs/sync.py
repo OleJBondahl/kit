@@ -174,6 +174,10 @@ def push_plan(cfg: Settings, skips: Skips) -> list[Plan]:
     for folder in sorted(cfg.projects.glob("*")):
         pushed = pushed_slug(cfg)
         key = reprefix(folder.name, slug(cfg.root), pushed)
+        if folder.is_dir():
+            transcripts = [item for child in folder.iterdir() if child.name != "memory" for item in files_of(child)]
+            if transcripts:
+                skips.setdefault("transcript", []).extend(transcripts)
         if not (folder / "memory").is_dir():
             continue
         if SCRATCH_SLUG in folder.name:

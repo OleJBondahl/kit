@@ -536,3 +536,19 @@ def test_a_clone_without_project_file_is_refused_by_name(box: Box, capsys, verb:
     err = capsys.readouterr().err
     assert "acme-dev" in err
     assert "add .kit.toml with state_dir" in err
+
+
+def test_a_folder_link_inside_a_skipped_folder_is_counted_in_its_class(box: Box, capsys) -> None:
+    (box.state / "done" / "dirlink").symlink_to(box.state / "sub")
+    assert box.kit("sync", "push", "--check") == 0
+    assert "skipped: cache 7 files" in capsys.readouterr().out  # done/x.md and the folder link
+
+
+def test_auto_memory_transcripts_get_their_own_skipped_class(box: Box, capsys) -> None:
+    folder = box.projects / (sync.slug(box.root) + "-acme-dev")
+    (folder / "session.jsonl").write_text("x")
+    (folder / "abc").mkdir()
+    (folder / "abc" / "transcript.jsonl").write_text("x")
+    assert box.kit("sync", "push", "--check") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "skipped: transcript 2 files 0.0 MB (session transcripts are not backed up)" in lines
