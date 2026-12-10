@@ -1,12 +1,13 @@
 """`kit sync push|restore [--root DIR] [--dry-run] [--check]`: mirror each clone's local-only session files into a backup repo, or back.
 
 Off unless `.kit.toml` has `sync = true` or a `[sync]` table (exit 2 naming the key). `push` copies, per clone:
-the state folder (`state_dir`), `.claude/agent-memory-local`, `.claude/settings.local.json`, and each clone's
+the state folder (`state_dir` of that clone's own `.kit.toml`, else `.kit-state`), `.claude/agent-memory-local`,
+`.claude/settings.local.json`, and each clone's
 Claude Code auto-memory folder; it then commits in the backup repo and pushes `origin HEAD`. It replaces the
 backup copy whole, so a file deleted or aged out at home is deleted there too (a source folder absent on this
 machine leaves its backup alone). `restore` only adds and overwrites, and runs after the clones exist.
 
-Every skipped class is printed with its file count and size; `--check` writes nothing and lists every skipped
+Every skipped class is printed with its file count, size and reason; `--check` writes nothing and lists every skipped
 file; `--dry-run` writes nothing and prints each action. A `sync.keep` glob copies a matching file whatever its
 class (a folder skipped as a whole is not searched). Claude Code slugs a path by replacing every
 non-alphanumeric character with `-`; restore re-slugs each auto-memory folder for the target root.
@@ -36,11 +37,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from kit_cli.cli import Verb, refuse_dash
-from kit_cli.config import DEFAULT_STATE_DIR
+from kit_cli.config import DEFAULT_STATE_DIR, PROJECT_FILE, load_project
 from kit_cli.errors import USAGE, KitError
 from kit_cli.gitrun import run
 from kit_cli.synclib.fscopy import copy_file, copy_tree, force_rmtree, long_path
-from kit_cli.synclib.skip import Rules, Skips, ignore_for, report, scan
+from kit_cli.synclib.skip import Rules, Skips, files_of, ignore_for, report, scan
 
 if TYPE_CHECKING:
     from kit_cli.config import Context
@@ -64,7 +65,6 @@ class Settings(NamedTuple):
     root: Path
     dest: Path
     clones: tuple[str, ...]
-    state_name: str
     backup_slug: str
     projects: Path
     note_days: int
@@ -118,7 +118,6 @@ def settings(ctx: Context, root_arg: str | None) -> Settings:
         root=root,
         dest=Path(_lookup(ctx, "dest") or ctx.toplevel()).expanduser().resolve(),
         clones=clones,
-        state_name=str(project.get("state_dir", DEFAULT_STATE_DIR)),
         backup_slug=str(_lookup(ctx, "backup_slug") or slug(root)),
         projects=Path(_lookup(ctx, "projects") or "~/.claude/projects").expanduser(),
         note_days=int(_lookup(ctx, "note_days") or 60),
@@ -130,26 +129,38 @@ def settings(ctx: Context, root_arg: str | None) -> Settings:
     )
 
 
+def clone_state_name(clone: Path) -> str:
+    """The clone's own `state_dir`, or the default when it has no `.kit.toml`."""
+    if not (clone / PROJECT_FILE).is_file():
+        return DEFAULT_STATE_DIR
+    return str(load_project(clone).get("state_dir", DEFAULT_STATE_DIR))
+
+
 def _fixed(cfg: Settings) -> list[Plan]:
     plans = []
     for name in cfg.clones:
         clone = cfg.root / name
+        state_name = clone_state_name(clone)
         plans.append(Plan("dir", f"{name}/agent-memory-local", clone / ".claude" / "agent-memory-local"))
-        plans.append(Plan("dir", f"{name}/{cfg.state_name}", clone / cfg.state_name, state=True))
+        plans.append(Plan("dir", f"{name}/{state_name}", clone / state_name, state=True))
         # settings.local.json is portable (hooks use $CLAUDE_PROJECT_DIR): copied as it is
         plans.append(Plan("file", f"{name}/settings.local.json", clone / ".claude" / "settings.local.json"))
     return plans
 
 
-def push_plan(cfg: Settings) -> list[Plan]:
-    """Every live source, auto-memory keyed by the backup's slug."""
+def push_plan(cfg: Settings, skips: Skips) -> list[Plan]:
+    """Every live source, auto-memory keyed by the backup's slug; a memory folder left out is recorded in SKIPS."""
     plans = _fixed(cfg)
     for folder in sorted(cfg.projects.glob("*")):
         key = reprefix(folder.name, slug(cfg.root), cfg.backup_slug)
-        if not key or SCRATCH_SLUG in key or not (folder / "memory").is_dir():
+        if not (folder / "memory").is_dir():
             continue
-        if any(slug(name) in key[len(cfg.backup_slug) :] for name in cfg.clones):
+        if SCRATCH_SLUG in folder.name:
+            skips.setdefault("scratch-memory", []).extend(files_of(folder / "memory"))
+        elif key and any(slug(name) in key[len(cfg.backup_slug) :] for name in cfg.clones):
             plans.append(Plan("dir", f"auto-memory/{key}", folder / "memory"))
+        else:
+            skips.setdefault("other-memory", []).extend(files_of(folder / "memory"))
     return plans
 
 
@@ -207,7 +218,7 @@ def _push_one(cfg: Settings, plan: Plan, skips: Skips, *, write: bool) -> None:
 
 def push(cfg: Settings, *, dry_run: bool, check: bool) -> None:
     skips: Skips = {}
-    for plan in push_plan(cfg):
+    for plan in push_plan(cfg, skips):
         if plan.home.exists():
             _push_one(cfg, plan, skips, write=not (dry_run or check))
         else:

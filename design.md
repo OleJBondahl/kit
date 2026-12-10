@@ -78,7 +78,7 @@ a conflict exits 3 and is left in progress.
   `wt restore-archive REPO BRANCH [DATE]` fetches the newest tip of BRANCH (or of DATE, `YYYYMMDD`) from `<state>/archive.git` into a new local branch BRANCH; it refuses (exit 1) when BRANCH exists or no archive is found.
 - `land`: `pre_gate`, `regen`, `golden` for `land run`; `land drop` reads none.
 - `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
-- `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.
+- `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping. `push` copies each clone's `state_dir` (read from that clone's own `.kit.toml`, else `.kit-state`) and its Claude auto-memory folder, `restore` brings both back, and the `skipped:` lines give every class left out with its reason.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
 - `map`: `roots` (default `["src"]`).
 - Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
