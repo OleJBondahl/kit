@@ -19,7 +19,7 @@ package `kit_cli`, command `kit`. Standard library only at runtime; MIT licence.
 
 `.kit.toml` at the git toplevel. Keys: `kit` (the pin), `state_dir`, `gate` (a command, or a list run in order, stopping at the
 first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`, `root_lines`), `wt` (`live`, `branch`, `proof`),
-`ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`). An unknown key is refused.
+`ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key is refused.
 
 `~/.config/kit/config.toml` (or `$XDG_CONFIG_HOME/kit/config.toml`): per-user values: `[guards]`, `[sync]`, `repos` (the pin list).
 

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 PROJECT_FILE = ".kit.toml"
 DEFAULT_STATE_DIR = ".kit-state"
-KNOWN_KEYS = ("kit", "state_dir", "gate", "land", "wt", "ci", "decision", "sync", "hook")
+KNOWN_KEYS = ("kit", "state_dir", "gate", "land", "wt", "ci", "decision", "sync", "hook", "map")
 
 
 def machine_path(env: Mapping[str, str] | None = None) -> Path:
