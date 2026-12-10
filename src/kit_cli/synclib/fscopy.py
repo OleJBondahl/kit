@@ -33,11 +33,23 @@ def force_rmtree(path: Path) -> None:
     shutil.rmtree(long_path(path), onexc=clear)
 
 
+def _clear_link_places(src: Path, dst: Path) -> None:
+    for folder, dirs, files in os.walk(src):
+        for name in [*dirs, *files]:
+            if (Path(folder) / name).is_symlink():
+                place = dst / Path(folder).relative_to(src) / name
+                if place.is_symlink() or place.is_file():
+                    place.unlink()
+
+
 def copy_tree(src: Path, dst: Path, *, ignore: Callable[[str, list[str]], set[str]] | None = None, merge: bool = False) -> None:
     """Copy a folder tree; `merge` writes into an existing `dst`.
 
-    Links are copied as links: a dangling one (a retired worktree's .venv) must not stop a push.
+    Links are copied as links: a dangling one (a retired worktree's .venv) must not stop a push. A merge replaces
+    a link or file already at a link's place, so a second restore succeeds.
     """
+    if merge:
+        _clear_link_places(src, dst)
     shutil.copytree(long_path(src), long_path(dst), ignore=ignore, dirs_exist_ok=merge, symlinks=True)
 
 

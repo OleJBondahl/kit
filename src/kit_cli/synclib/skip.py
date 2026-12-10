@@ -2,7 +2,8 @@
 
 Classes: `cache` (a top-level state folder that matches a cache glob), `bulk` (a name or a path under the
 folder that matches a bulk glob), `old` (a state file older than `note_days`, durable records excepted) and
-`big` (a state file over `max_bytes`). A memory folder of a scratchpad session or of a project that is no listed clone is
+`big` (a state file over `max_bytes`) and `link` (a link that points outside the clone).
+A memory folder of a scratchpad session or of a project that is no listed clone is
 class `scratch-memory` or `other-memory`. Every class prints its reason. A file that matches a `keep` glob is never skipped.
 """
 
@@ -22,6 +23,7 @@ REASONS = {
     "bulk": "a bulk file type (build output, image, patch, bundle)",
     "old": "older than note_days; a durable record or a keep glob would be copied",
     "big": "larger than max_bytes",
+    "link": "a link that points outside the clone",
     "scratch-memory": "a scratchpad session holds nothing to keep",
     "other-memory": "the project is not one of the listed clones",
 }
@@ -32,6 +34,7 @@ class Rules(NamedTuple):
     """How one source folder is filtered; `state` adds the cache, old and big classes."""
 
     top: Path
+    inside: Path
     state: bool
     now: float
     note_days: int
@@ -66,6 +69,8 @@ def classify(rules: Rules, path: Path) -> str | None:
         return None
     if _matches(rules.bulk, path.name, rel):
         return "bulk"
+    if path.is_symlink() and not Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(rules.inside))):
+        return "link"
     return _state_class(rules, path) if rules.state else None
 
 

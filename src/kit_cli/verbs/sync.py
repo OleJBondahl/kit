@@ -48,6 +48,7 @@ class Plan(NamedTuple):
     key: str  # the path inside the backup repo
     home: Path
     state: bool = False
+    clone: Path | None = None  # the folder a link must stay inside (default: the source folder itself)
 
 
 class Settings(NamedTuple):
@@ -130,8 +131,8 @@ def _fixed(cfg: Settings) -> list[Plan]:
     for name in cfg.clones:
         clone = cfg.root / name
         state_name = clone_state_name(clone)
-        plans.append(Plan("dir", f"{name}/agent-memory-local", clone / ".claude" / "agent-memory-local"))
-        plans.append(Plan("dir", f"{name}/{state_name}", clone / state_name, state=True))
+        plans.append(Plan("dir", f"{name}/agent-memory-local", clone / ".claude" / "agent-memory-local", clone=clone))
+        plans.append(Plan("dir", f"{name}/{state_name}", clone / state_name, state=True, clone=clone))
         # settings.local.json is portable (hooks use $CLAUDE_PROJECT_DIR): copied as it is
         plans.append(Plan("file", f"{name}/settings.local.json", clone / ".claude" / "settings.local.json"))
     return plans
@@ -195,9 +196,9 @@ def restore_plan(cfg: Settings) -> list[Plan]:
     return plans
 
 
-def _rules(cfg: Settings, top: Path, *, state: bool) -> Rules:
+def _rules(cfg: Settings, top: Path, inside: Path | None, *, state: bool) -> Rules:
     bulk = cfg.bulk if state else (*cfg.bulk, "*.log")  # a state folder keeps its logs
-    return Rules(top, state, time.time(), cfg.note_days, cfg.max_bytes, bulk, cfg.caches, cfg.durable, cfg.keep)
+    return Rules(top, inside or top, state, time.time(), cfg.note_days, cfg.max_bytes, bulk, cfg.caches, cfg.durable, cfg.keep)
 
 
 def _git(dest: Path, *args: str) -> int:
@@ -225,7 +226,7 @@ def _push_one(cfg: Settings, plan: Plan, skips: Skips, *, write: bool) -> None:
         else:
             sys.stdout.write(f"copy    {plan.home} -> {target}\n")
         return
-    ignore = ignore_for(_rules(cfg, plan.home, state=plan.state), skips)
+    ignore = ignore_for(_rules(cfg, plan.home, plan.clone, state=plan.state), skips)
     if not write:
         sys.stdout.write(f"copydir {plan.home} -> {target}\n")
         scan(plan.home, ignore)

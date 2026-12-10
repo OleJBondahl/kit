@@ -422,3 +422,36 @@ def test_every_skipped_class_names_its_reason(box: Box, capsys) -> None:
     assert all("(" in line and line.endswith(")") for line in lines)
     assert any(line.startswith("skipped: other-memory 1 files") for line in lines)
     assert any(line.startswith("skipped: scratch-memory 1 files") for line in lines)
+
+
+def _link_state(box: Box) -> None:
+    outside = box.root.parent / "elsewhere"
+    outside.mkdir()
+    (box.state / "pytest-tmp").mkdir()
+    (box.state / "pytest-tmp" / "real").mkdir()
+    (box.state / "pytest-tmp" / "inside").symlink_to("real")
+    (box.state / "pytest-tmp" / "current").symlink_to(outside)
+
+
+def test_push_skips_a_link_pointing_outside_the_clone_and_names_it(box: Box, capsys) -> None:
+    _link_state(box)
+    assert box.kit("sync", "push") == 0
+    out = capsys.readouterr().out
+    assert "skipped: link 1 files" in out
+    copied = box.repo / "acme-dev" / ".kit-state" / "pytest-tmp"
+    assert not (copied / "current").is_symlink()
+    assert (copied / "inside").is_symlink()
+
+
+def test_restore_twice_succeeds_and_the_trees_are_equal(box: Box, tmp_path: Path) -> None:
+    _link_state(box)
+    (box.state / "pytest-tmp" / "current").unlink()  # a pushed link points inside the clone
+    (box.state / "pytest-tmp" / "current").symlink_to("real")
+    assert box.kit("sync", "push") == 0
+    other = tmp_path / "other"
+    (other / "acme-dev").mkdir(parents=True)
+    for _ in range(2):
+        assert box.kit("sync", "restore", "--root", str(other)) == 0
+    got = other / "acme-dev" / ".kit-state" / "pytest-tmp"
+    assert (got / "current").readlink() == Path("real")
+    assert sorted(p.name for p in got.iterdir()) == ["current", "inside", "real"]
