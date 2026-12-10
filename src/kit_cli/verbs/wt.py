@@ -71,7 +71,12 @@ def _setup_retire(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("words", nargs="+", metavar="NAME | REPO BRANCH", help="NAME of a worktree; with --branch, REPO (a path) and BRANCH")
     parser.add_argument("--branch", action="store_true", help="delete BRANCH of REPO only when merged and on no worktree; needs no .kit.toml")
     parser.add_argument(
-        "--discard", action="store_true", help="remove a dirty worktree too, after its diff is written (the live and landed checks stay)"
+        "--discard",
+        action="store_true",
+        help="remove a dirty worktree too, after its diff is written (live and landed checks stay); with --branch: an unmerged BRANCH, bundled first",
+    )
+    parser.add_argument(
+        "--reason", metavar="TEXT", help="with --branch --discard: why an unmerged branch goes (required for it; goes into the archive log)"
     )
     parser.add_argument("--remote", action="store_true", help="also delete origin/BRANCH, only when origin/main contains it")
     parser.add_argument(
@@ -82,15 +87,23 @@ def _setup_retire(parser: argparse.ArgumentParser) -> None:
 def _run_retire(namespace: argparse.Namespace, ctx: Context) -> int:
     refuse_dash(*namespace.words)
     if namespace.branch:
-        if namespace.discard or len(namespace.words) != 2:  # noqa: PLR2004 -- REPO BRANCH
-            raise KitError("usage: kit wt retire --branch REPO BRANCH [--remote]", USAGE)
+        if len(namespace.words) != 2 or (namespace.reason is not None and not namespace.discard):  # noqa: PLR2004 -- REPO BRANCH
+            raise KitError("usage: kit wt retire --branch REPO BRANCH [--remote] [--discard --reason TEXT]", USAGE)
         top = toplevel(ctx.cwd / namespace.words[0])
         if top is None:
             raise KitError(f"{namespace.words[0]} is not inside a git repository", USAGE)
-        sys.stdout.write(retire.retire_branch(primary_of(top), namespace.words[1], remote=namespace.remote, dry_run=namespace.dry_run) + "\n")
+        done = retire.retire_branch(
+            primary_of(top),
+            namespace.words[1],
+            remote=namespace.remote,
+            dry_run=namespace.dry_run,
+            discard=namespace.discard,
+            reason=namespace.reason,
+        )
+        sys.stdout.write(done + "\n")
         return 0
-    if len(namespace.words) != 1:
-        raise KitError("usage: kit wt retire NAME [--discard] [--remote]", USAGE)
+    if len(namespace.words) != 1 or namespace.reason is not None:
+        raise KitError("usage: kit wt retire NAME [--discard] [--remote] (--reason is for --branch --discard)", USAGE)
     _top, project = _project_at(ctx, None)
     line = retire.retire(ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote, dry_run=namespace.dry_run)
     sys.stdout.write(f"{'would retire' if namespace.dry_run else 'retired'} {namespace.words[0]}: {line}\n")

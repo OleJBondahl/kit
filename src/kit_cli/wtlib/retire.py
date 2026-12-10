@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from kit_cli.config import PROJECT_FILE, load_project
 from kit_cli.errors import KitError
 from kit_cli.gitrun import git
+from kit_cli.wtlib import discard as keepsake
 from kit_cli.wtlib.archive import archive_branch, archive_commit, archive_state, write_discard
 from kit_cli.wtlib.guards import (
     check_name,
@@ -123,32 +124,49 @@ def _plan_branch(repo: Path, project: Project | None, branch: str, *, local: boo
     return f"{', '.join(steps)}; {store}"
 
 
-def retire_branch(repo: Path, branch: str, *, remote: bool, dry_run: bool = False) -> str:
-    """Delete BRANCH of REPO: only when contained in origin/main (else main) and on no worktree; remote only with REMOTE and contained.
-
-    With a `.kit.toml` the `wt.live` check runs first and content-landed work (or a `wt.proof`) counts as contained.
-    DRY_RUN runs every check, changes nothing and returns what it would do.
-    """
-    _refuse_main_and_tags(repo, branch)
-    project = load_project(repo) if (repo / PROJECT_FILE).is_file() else None
-    if project:
-        check_not_live(project, branch)
+def _gate(repo: Path, project: Project | None, branch: str, *, remote: bool, reason: str | None, discard: bool) -> tuple[bool, str]:  # noqa: PLR0913 -- the flags of one verb
+    """Refuse what may not be retired; returns whether BRANCH is local and the REASON to log (empty unless an unmerged one is kept)."""
     base = "origin/main" if has_ref(repo, "refs/remotes/origin/main") else "main"
     local = has_ref(repo, f"refs/heads/{branch}")
-    if not local and not (remote and has_ref(repo, f"refs/remotes/origin/{branch}")):
+    remote_ref = remote and has_ref(repo, f"refs/remotes/origin/{branch}")
+    if not local and not remote_ref:
         raise KitError(f"no branch {branch} in {repo}")
     if local and branch in worktree_branches(repo):
         raise KitError(f"{branch} is checked out in a worktree; retire that worktree first")
-    if local and not _contained(repo, project, branch, branch, base):
+    local_open = local and not _contained(repo, project, branch, branch, base)
+    remote_open = remote_ref and not _contained(repo, project, f"origin/{branch}", branch, "origin/main")
+    if discard and (local_open or remote_open):
+        return local, keepsake.one_line(reason)
+    if local_open:
         raise KitError(
             f"{branch} is not merged into {base}, nor its content on it; land it, or give a `wt.proof` command in .kit.toml; nothing deleted"
         )
     _check_remote(repo, branch, project, remote=remote)
+    return local, ""
+
+
+def retire_branch(repo: Path, branch: str, *, remote: bool, dry_run: bool = False, discard: bool = False, reason: str | None = None) -> str:  # noqa: PLR0913 -- flags of one verb
+    """Delete BRANCH of REPO: only when contained in origin/main (else main) and on no worktree; remote only with REMOTE and contained.
+
+    With a `.kit.toml` the `wt.live` check runs first and content-landed work (or a `wt.proof`) counts as contained.
+    DISCARD with a REASON also retires an unmerged branch (and its remote with REMOTE): it is bundled and archived first.
+    DRY_RUN runs every check, changes nothing and returns what it would do.
+    """
+    _refuse_main_and_tags(repo, branch)
+    project = load_project(repo) if (repo / PROJECT_FILE).is_file() else None
+    if discard and project is None:
+        raise KitError(f"--discard keeps the branch in the state folder; add a {PROJECT_FILE} to {repo}")
+    if project:
+        check_not_live(project, branch)
+    local, why = _gate(repo, project, branch, remote=remote, reason=reason, discard=discard)
+    state = state_name(repo, project.state_dir) if project else ""
     note = "no archive (no .kit.toml in the repo)"
     if dry_run:
-        return f"would retire {branch}: {_plan_branch(repo, project, branch, local=local, remote=remote)}"
-    if project and local:
-        state = state_name(repo, project.state_dir)
+        extra = f"; {keepsake.plan(repo, state, branch, why)}" if why else ""
+        return f"would retire {branch}: {_plan_branch(repo, project, branch, local=local, remote=remote)}{extra}"
+    if why:
+        note = keepsake.keep(repo, state, branch, why)
+    elif project and local:
         archive_branch(repo, branch, repo / state / "archive.git")
         note = f"archived the tip in {state}/archive.git"
     if local:
