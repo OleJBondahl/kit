@@ -1,0 +1,101 @@
+"""What a push leaves out of the mirror, by class, and the report of it (no silent skip, Z3).
+
+Classes: `cache` (a top-level state folder that matches a cache glob), `bulk` (a name or a path under the
+folder that matches a bulk glob), `old` (a state file older than `note_days`, durable records excepted) and
+`big` (a state file over `max_bytes`). A file that matches a `keep` glob is never skipped.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+Skips = dict[str, list[tuple[Path, int]]]
+
+
+class Rules(NamedTuple):
+    """How one source folder is filtered; `state` adds the cache, old and big classes."""
+
+    top: Path
+    state: bool
+    now: float
+    note_days: int
+    max_bytes: int
+    bulk: tuple[str, ...]
+    caches: tuple[str, ...]
+    durable: tuple[str, ...]
+    keep: tuple[str, ...]
+
+
+def _matches(patterns: tuple[str, ...], name: str, rel: str) -> bool:
+    return any(fnmatch.fnmatch(rel if "/" in pattern else name, pattern) for pattern in patterns)
+
+
+def _state_class(rules: Rules, path: Path) -> str | None:
+    rel = path.relative_to(rules.top).as_posix()
+    at_top = path.parent == rules.top
+    if path.is_dir():
+        return "cache" if at_top and _matches(rules.caches, path.name, rel) else None
+    if not path.is_file() or (at_top and _matches(rules.durable, path.name, rel)):
+        return None
+    status = path.stat()
+    if rules.max_bytes and status.st_size > rules.max_bytes:
+        return "big"
+    return "old" if status.st_mtime < rules.now - rules.note_days * 86400 else None
+
+
+def classify(rules: Rules, path: Path) -> str | None:
+    """The skip class of PATH, or None when it is mirrored."""
+    rel = path.relative_to(rules.top).as_posix()
+    if path.is_file() and _matches(rules.keep, path.name, rel):
+        return None
+    if _matches(rules.bulk, path.name, rel):
+        return "bulk"
+    return _state_class(rules, path) if rules.state else None
+
+
+def _files(path: Path) -> list[tuple[Path, int]]:
+    if not path.is_dir() or path.is_symlink():
+        return [(path, path.lstat().st_size)]
+    return [(Path(folder) / name, (Path(folder) / name).lstat().st_size) for folder, _, names in os.walk(path) for name in names]
+
+
+def ignore_for(rules: Rules, skips: Skips) -> Callable[[str, list[str]], set[str]]:
+    """A `copytree` ignore hook that records each skipped file under its class in SKIPS."""
+
+    def ignore(folder: str, names: list[str]) -> set[str]:
+        skipped: set[str] = set()
+        for name in names:
+            cls = classify(rules, Path(folder) / name)
+            if cls is not None:
+                skipped.add(name)
+                skips.setdefault(cls, []).extend(_files(Path(folder) / name))
+        return skipped
+
+    return ignore
+
+
+def scan(src: Path, ignore: Callable[[str, list[str]], set[str]]) -> None:
+    """Walk SRC as `copytree` would, calling IGNORE, and copy nothing (the dry run and `--check`)."""
+    for folder, dirs, files in os.walk(src):
+        skipped = ignore(folder, [*dirs, *files])
+        dirs[:] = [name for name in dirs if name not in skipped]
+
+
+def report(skips: Skips, *, listing: bool) -> None:
+    """One line per skipped class, with its file count and size; with LISTING, every skipped file too."""
+    for cls, files in sorted(skips.items()):
+        size = sum(item[1] for item in files)
+        sys.stdout.write(f"skipped: {cls} {len(files)} files {size / 1e6:.1f} MB\n")
+    if listing:
+        for cls, files in sorted(skips.items()):
+            for path, size in sorted(files):
+                sys.stdout.write(f"skip    {cls} {path} ({size} bytes)\n")
+    if not skips:
+        sys.stdout.write("skipped: nothing\n")

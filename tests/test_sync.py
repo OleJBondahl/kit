@@ -1,0 +1,292 @@
+"""`kit sync push|restore`: what is mirrored, each skipped class, `--check`, `sync.keep` and the opt-in, on tmp_path."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+
+from kit_cli import cli
+from kit_cli.config import Context
+from kit_cli.verbs import sync
+
+BACKUP_SLUG = "C--Users-someone-Work"
+OLD_FILES = ("NOTE-old.md", "sub/old.md", "RULINGS-old.md", "OLD-tick.log")
+STATE_FILES = (
+    "done/x.md", "sweep-cache/y.json", "publish-1/z.md", "archive.git/HEAD", "branch-archive/a.bundle", "build-store-1/b",
+    "cloud-runs/c.json", "cloud-runs/c.log", "REVIEW-X.md", "tick.log", "OLD-tick.log", "NOTE-50d.md", "RULINGS-R1-R9.md",
+    "NOTE-new.md", "NOTE-old.md", "sub/new.md", "sub/old.md", "RULINGS-old.md", "fix.patch",
+)  # fmt: skip
+
+
+class Box(NamedTuple):
+    repo: Path  # the backup repo (cwd)
+    origin: Path
+    root: Path
+    state: Path
+    projects: Path
+    env: dict[str, str]
+
+    def kit(self, *argv: str) -> int:
+        return cli.main(list(argv), ctx=Context(cwd=self.repo, env=self.env))
+
+
+def _git(cwd: Path, *argv: str) -> str:
+    return subprocess.run(["git", *argv], cwd=cwd, check=True, text=True, capture_output=True).stdout
+
+
+def _write_config(box: Box, extra: str = "") -> None:
+    config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        f'[sync]\nroot = "{box.root}"\nclones = ["acme-dev"]\nprojects = "{box.projects}"\nbackup_slug = "{BACKUP_SLUG}"\n'
+        'caches = ["sweep-cache", "build-store-*"]\nbulk = ["cloud-runs/*.log"]\n' + extra,
+    )
+
+
+@pytest.fixture
+def box(repo: Path, tmp_path: Path) -> Box:
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    _git(repo, "remote", "add", "origin", str(origin))
+    (repo / ".kit.toml").write_text("sync = true\n")
+    root = tmp_path / "root"
+    state = root / "acme-dev" / ".kit-state"
+    projects = tmp_path / "projects"
+    memory = projects / (sync.slug(root) + "-acme-dev") / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("x")
+    (root / "acme-dev" / ".claude").mkdir(parents=True)
+    (root / "acme-dev" / ".claude" / "settings.local.json").write_text("{}")
+    for rel in STATE_FILES:
+        (state / rel).parent.mkdir(parents=True, exist_ok=True)
+        (state / rel).write_text("x")
+    old = time.time() - 70 * 86400
+    for rel in OLD_FILES:
+        os.utime(state / rel, (old, old))
+    mid = time.time() - 50 * 86400
+    os.utime(state / "NOTE-50d.md", (mid, mid))
+    (root / "acme-dev" / "claude-tools").mkdir()
+    (root / "acme-dev" / "claude-tools" / "t.py").write_text("x")
+    made = Box(repo, origin, root, state, projects, {"XDG_CONFIG_HOME": str(tmp_path / "xdg")})
+    _write_config(made)
+    return made
+
+
+@pytest.fixture
+def pushed(box: Box, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Box, str]:
+    assert box.kit("sync", "push") == 0
+    return box.repo / "acme-dev" / ".kit-state", box, capsys.readouterr().out
+
+
+def test_done_file_is_not_mirrored(pushed) -> None:
+    mirror = pushed[0]
+    assert (mirror / "NOTE-new.md").is_file()
+    assert not (mirror / "done" / "x.md").exists()
+
+
+@pytest.mark.parametrize("rel", ["sweep-cache", "publish-1", "archive.git", "branch-archive", "build-store-1"])
+def test_cache_folders_are_not_mirrored(pushed, rel) -> None:
+    assert not (pushed[0] / rel).exists()
+
+
+def test_notes_by_age_and_durable_records_kept(pushed) -> None:
+    mirror = pushed[0]
+    assert (mirror / "RULINGS-R1-R9.md").is_file()
+    assert (mirror / "RULINGS-old.md").is_file()
+    assert (mirror / "sub" / "new.md").is_file()
+    assert not (mirror / "NOTE-old.md").exists()
+    assert not (mirror / "sub" / "old.md").exists()
+
+
+def test_analysis_class_keeps_60_days(pushed) -> None:
+    mirror = pushed[0]
+    for kept in ("cloud-runs/c.json", "REVIEW-X.md", "tick.log", "NOTE-50d.md"):
+        assert (mirror / kept).is_file(), kept
+    assert not (mirror / "OLD-tick.log").exists()
+    assert not (mirror / "cloud-runs" / "c.log").exists()
+
+
+def test_tools_folder_is_not_mirrored(pushed) -> None:
+    assert not (pushed[1].repo / "acme-dev" / "claude-tools").exists()
+
+
+def test_memories_are_mirrored(pushed) -> None:
+    mirror = pushed[1].repo / "auto-memory" / (BACKUP_SLUG + "-acme-dev")
+    assert (mirror / "MEMORY.md").is_file()
+
+
+def test_settings_local_json_is_mirrored(pushed) -> None:
+    assert (pushed[1].repo / "acme-dev" / "settings.local.json").is_file()
+
+
+def test_push_prints_each_skipped_class(pushed) -> None:
+    out = pushed[2]
+    assert "skipped: cache 6 files" in out
+    assert "skipped: old 3 files" in out
+    assert "skipped: bulk 2 files" in out  # cloud-runs/c.log and fix.patch
+    assert out.endswith("pushed\n")
+
+
+def test_push_commits_and_pushes_then_reports_no_change(pushed, capsys) -> None:
+    box = pushed[1]
+    assert "sync: local-only session state" in _git(box.origin, "log", "--format=%s", "main")
+    assert box.kit("sync", "push") == 0
+    assert "nothing changed" in capsys.readouterr().out
+
+
+def test_push_deletes_what_was_deleted_at_home(pushed) -> None:
+    mirror, box, _ = pushed
+    (box.state / "NOTE-new.md").unlink()
+    assert box.kit("sync", "push") == 0
+    assert not (mirror / "NOTE-new.md").exists()
+
+
+def test_absent_source_leaves_backup_alone(pushed, capsys) -> None:
+    mirror, box, _ = pushed
+    (box.state / "NOTE-new.md").unlink()
+    for path in sorted(box.state.rglob("*"), reverse=True):
+        path.unlink() if path.is_file() or path.is_symlink() else path.rmdir()
+    box.state.rmdir()
+    assert box.kit("sync", "push") == 0
+    assert "absent" in capsys.readouterr().out
+    assert (mirror / "tick.log").is_file()
+
+
+def test_dry_run_writes_nothing_and_reports_skips(box: Box, capsys) -> None:
+    assert box.kit("sync", "push", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "copydir" in out
+    assert "skipped: cache 6 files" in out
+    assert not (box.repo / "acme-dev").exists()
+    assert "pushed" not in out
+
+
+def test_check_lists_every_skipped_file_and_writes_nothing(box: Box, capsys) -> None:
+    head = _git(box.repo, "rev-parse", "HEAD")
+    assert box.kit("sync", "push", "--check") == 0
+    lines = capsys.readouterr().out.splitlines()
+    listed = {line.split()[2] for line in lines if line.startswith("skip ")}
+    state = box.state
+    expected = {
+        state / rel
+        for rel in (
+            "done/x.md", "sweep-cache/y.json", "publish-1/z.md", "archive.git/HEAD", "branch-archive/a.bundle", "build-store-1/b",
+            "cloud-runs/c.log", "OLD-tick.log", "NOTE-old.md", "sub/old.md", "fix.patch",
+        )
+    }  # fmt: skip
+    assert listed == {str(path) for path in expected}
+    assert "skip    cache " + str(state / "done" / "x.md") + " (1 bytes)" in lines
+    assert not (box.repo / "acme-dev").exists()
+    assert _git(box.repo, "rev-parse", "HEAD") == head
+
+
+def test_keep_glob_copies_a_bulk_file(box: Box, capsys) -> None:
+    (box.repo / ".kit.toml").write_text('[sync]\nkeep = ["*.patch"]\n')
+    assert box.kit("sync", "push") == 0
+    assert (box.repo / "acme-dev" / ".kit-state" / "fix.patch").is_file()
+    assert "skipped: bulk 1 files" in capsys.readouterr().out
+    assert box.kit("sync", "push", "--check") == 0
+    assert "fix.patch" not in capsys.readouterr().out
+
+
+def test_keep_glob_copies_an_old_file(box: Box) -> None:
+    (box.repo / ".kit.toml").write_text('[sync]\nkeep = ["NOTE-old.md"]\n')
+    assert box.kit("sync", "push") == 0
+    assert (box.repo / "acme-dev" / ".kit-state" / "NOTE-old.md").is_file()
+    assert not (box.repo / "acme-dev" / ".kit-state" / "sub" / "old.md").exists()
+
+
+def test_without_keep_the_patch_is_skipped(pushed) -> None:
+    assert not (pushed[0] / "fix.patch").exists()
+
+
+def test_max_bytes_skips_a_big_state_file(box: Box, capsys) -> None:
+    (box.state / "big.md").write_text("x" * 50)
+    _write_config(box, "max_bytes = 10\n")
+    assert box.kit("sync", "push") == 0
+    assert "skipped: big 1 files" in capsys.readouterr().out
+    assert not (box.repo / "acme-dev" / ".kit-state" / "big.md").exists()
+
+
+def test_restore_copies_back_and_reslugs_memory(pushed, tmp_path: Path, capsys) -> None:
+    _, box, _ = pushed
+    newroot = tmp_path / "other"
+    newroot.mkdir()
+    (newroot / "acme-dev").mkdir()
+    _write_config(box)
+    assert box.kit("sync", "restore", "--root", str(newroot)) == 0
+    assert capsys.readouterr().out.endswith("restored\n")
+    assert (newroot / "acme-dev" / ".kit-state" / "NOTE-new.md").is_file()
+    assert (newroot / "acme-dev" / ".claude" / "settings.local.json").is_file()
+    assert (box.projects / (sync.slug(newroot) + "-acme-dev") / "memory" / "MEMORY.md").is_file()
+
+
+def test_restore_dry_run_writes_nothing(pushed, tmp_path: Path, capsys) -> None:
+    _, box, _ = pushed
+    newroot = tmp_path / "other"
+    assert box.kit("sync", "restore", "--root", str(newroot), "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "copydir" in out
+    assert not newroot.exists()
+
+
+def test_off_without_the_key_exits_2_naming_it(box: Box, capsys) -> None:
+    (box.repo / ".kit.toml").write_text('kit = "0.1.0"\n')
+    assert box.kit("sync", "push") == 2
+    assert "key `sync`" in capsys.readouterr().err
+    assert box.kit("sync", "restore") == 2
+
+
+def test_off_when_false(box: Box) -> None:
+    (box.repo / ".kit.toml").write_text("sync = false\n")
+    assert box.kit("sync", "push") == 2
+
+
+def test_missing_project_file_exits_2_naming_it(box: Box, capsys) -> None:
+    (box.repo / ".kit.toml").unlink()
+    assert box.kit("sync", "push") == 2
+    assert ".kit.toml" in capsys.readouterr().err
+
+
+def test_no_clones_exits_2_naming_the_key(box: Box, capsys) -> None:
+    (Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml").write_text("[sync]\n")
+    assert box.kit("sync", "push") == 2
+    assert "sync.clones" in capsys.readouterr().err
+
+
+def test_push_without_a_remote_is_refused(box: Box, capsys) -> None:
+    _git(box.repo, "remote", "remove", "origin")
+    assert box.kit("sync", "push") == 1
+    assert "failed" in capsys.readouterr().err
+
+
+def test_option_like_root_is_refused_with_exit_2(box: Box, capsys) -> None:
+    assert box.kit("sync", "push", "--root=-x") == 2
+    assert "looks like an option" in capsys.readouterr().err
+
+
+def test_dash_clone_name_is_refused_with_exit_2(box: Box, capsys) -> None:
+    _write_config(box)
+    config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
+    config.write_text(config.read_text().replace('["acme-dev"]', '["-bad"]'))
+    assert box.kit("sync", "push") == 2
+
+
+def test_help_documents_the_config_keys(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["sync", "push", "--help"])
+    out = capsys.readouterr().out
+    assert "backup_slug" in out
+    assert "--check" in out
+
+
+def test_slug_and_reprefix() -> None:
+    assert sync.slug(Path("/a/b.c")) == "-a-b-c"
+    assert sync.reprefix("Old-x", "old", "New") == "New-x"
+    assert sync.reprefix("other-x", "old", "New") is None
+    assert sync.reprefix("same-x", "same", "same") == "same-x"
