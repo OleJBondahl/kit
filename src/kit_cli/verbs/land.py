@@ -1,7 +1,7 @@
 """`kit land run [--base B] BRANCH... LOG` and `kit land archive WT`: land reviewed branches on BASE through a gate.
 
 Run from the primary checkout. Settings default from `.kit.toml`: `gate` (a command or a list run in order),
-`land.pre_gate`, `land.regen`, `land.golden`, `land.root_lines` (all optional) and `state_dir`.
+`land.pre_gate`, `land.regen`, `land.golden` (all optional) and `state_dir`.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 EXIT_TABLE = """\
 exit codes:
   0   landed (every rider landed, for a batch)
-  1   refused: linked worktree, no worktree on BRANCH, dirty worktree, --no-gate on a merge or a batch, missing root line
+  1   refused: linked worktree, no worktree on BRANCH, dirty worktree, --no-gate on a merge or a batch
   2   usage or config error (no .kit.toml, no gate, a NAME that starts with "-")
   3   merge conflict, left in progress (or a failed regen or resolve)
   4   gate red
@@ -61,11 +61,6 @@ def _setup_run(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--resolve", action="append", default=[], metavar="PATH=CMD", help="on a conflict in only such paths keep our side, run CMD, commit"
     )
-    parser.add_argument(
-        "--root-lines",
-        metavar="FILE",
-        help="required root lines, one per line (default: land.root_lines); each must be a message line in every branch",
-    )
     parser.add_argument("--no-gate", action="store_true", help="skip the gate on a recorded tree only; refused on a merge or a batch")
     parser.add_argument("names", nargs="+", metavar="BRANCH... LOG", help="the branches to land (several = a batch), then the gate log path")
 
@@ -87,21 +82,6 @@ def _options(args: argparse.Namespace, project: Project) -> Opts:
     return Opts(args.base, state, gates, pre_gates, regen, goldens, tuple(_pair(text) for text in args.resolve), args.no_gate)
 
 
-def _refuse_missing_root_lines(primary: Path, args: argparse.Namespace, project: Project, branches: list[str]) -> None:
-    source = args.root_lines or project.get("land.root_lines")
-    if not source:
-        return
-    file = primary / str(source)
-    if not file.is_file():
-        raise KitError(f"root lines file {file} does not exist", USAGE)
-    wanted = [line.strip() for line in file.read_text(encoding="utf-8").splitlines() if line.strip()]
-    for branch in branches:
-        messages = git(primary, "log", "--format=%B", f"origin/{args.base}..{branch}").stdout.splitlines()
-        missing = [line for line in wanted if line not in (message.strip() for message in messages)]
-        if missing:
-            raise KitError(f"{branch} lacks root lines: {missing}")
-
-
 def _run(args: argparse.Namespace, ctx: Context) -> int:
     refuse_dash(*args.names, args.base)
     *branches, log = args.names
@@ -112,7 +92,6 @@ def _run(args: argparse.Namespace, ctx: Context) -> int:
     opts = _options(args, project)
     refuse_linked_worktree(primary)
     git(primary, "fetch", "-q", "origin")
-    _refuse_missing_root_lines(primary, args, project, branches)
     logfile = Path(log).resolve()
     try:
         if len(branches) == 1:

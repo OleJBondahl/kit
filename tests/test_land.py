@@ -334,27 +334,6 @@ def test_a_recorded_green_tree_skips_the_gate(env: Env) -> None:
     assert env.gate_runs() == 0
 
 
-def test_root_lines_must_appear_in_every_branch(env: Env) -> None:
-    env.rider("a", {"a.txt": "a\n"})
-    (env.primary / "roots.txt").write_text("Root-line: R1\n")
-    refused = env.land("r/a", extra=("--root-lines", "roots.txt"))
-    assert refused.returncode == 1
-    assert "Root-line: R1" in refused.stdout
-    assert env.gate_runs() == 0
-    wt = env.root / "wt" / "a"
-    (wt / "a.txt").write_text("b\n")
-    git(wt, "commit", "-qam", "more\n\nRoot-line: R1")
-    done = env.land("r/a", extra=("--root-lines", "roots.txt"))
-    assert done.returncode == 0, done.stdout
-
-
-def test_root_lines_default_from_config(env: Env) -> None:
-    env.set_config(env.config(extra='[land]\nroot_lines = "roots.txt"\n', pre_gate=None))
-    env.rider("a", {"a.txt": "a\n"})
-    (env.primary / "roots.txt").write_text("Root-line: R1\n")
-    assert env.land("r/a").returncode == 1
-
-
 def test_help_documents_every_exit_code(env: Env, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         cli.main(["land", "run", "--help"])

@@ -18,7 +18,7 @@ package `kit_cli`, command `kit`. Standard library only at runtime; MIT licence.
 ## Config
 
 `.kit.toml` at the git toplevel. Keys: `kit` (the pin), `state_dir`, `gate` (a command, or a list run in order, stopping at the
-first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`, `root_lines`), `wt` (`live`, `branch`, `proof`, `push`),
+first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`), `wt` (`live`, `branch`, `proof`, `push`),
 `ci` (`gates`), `decision` (`dir`, `also`), `sync` (`true`, or a table with `keep`), `hook` (`verbs`), `map` (`roots`). An unknown key is refused.
 
 `~/.config/kit/config.toml` (or `$XDG_CONFIG_HOME/kit/config.toml`): per-user values: `[guards]`, `[sync]`, `repos` (the pin list).
@@ -40,14 +40,14 @@ A repo without `.kit.toml` gets exit 2 naming the file from every verb that need
 
 ## Land
 
-`kit land run [--base B] BRANCH... LOG`: gate, pre-gate, regen, golden and root-lines are all optional and come from `.kit.toml`
-(`gate`, `land.pre_gate`, `land.regen`, `land.golden`, `land.root_lines`). A gate that prints `CLOUD-RUN:` lines is judged on the
+`kit land run [--base B] BRANCH... LOG`: gate, pre-gate, regen and golden are all optional and come from `.kit.toml`
+(`gate`, `land.pre_gate`, `land.regen`, `land.golden`). A gate that prints `CLOUD-RUN:` lines is judged on the
 last one. `{log}` in a gate command is substituted.
 
 | code | meaning |
 |---|---|
 | 0 | landed (every rider, for a batch) |
-| 1 | refused: linked worktree, no worktree on BRANCH, dirty worktree, `--no-gate` on a merge or batch, missing root line |
+| 1 | refused: linked worktree, no worktree on BRANCH, dirty worktree, `--no-gate` on a merge or batch |
 | 2 | usage or config error (no `.kit.toml`, no gate, a NAME starting with "-") |
 | 3 | merge conflict left in progress, or a failed regen or resolve |
 | 4 | gate red |
