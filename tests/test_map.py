@@ -47,8 +47,6 @@ class Sizer:
 HELPER = 'def helper() -> int:\n    """Helper for the other package."""\n    return 0\n'
 
 CORE_PATH = "src/acme/core.py"
-SURFACE = 'def surface_modules():\n    return ("acme.core",)\n'
-RULES = '[[rule]]\nid = "ACME-WRAP"\nhome = "src/acme/core.py::wrap"\n'
 
 
 def _write(path: Path, text: str) -> None:
@@ -61,8 +59,6 @@ def _project(repo: Path, toml: str = 'kit = "0.1.0"\n') -> None:
     _write(repo / CORE_PATH, CORE)
     _write(repo / "src/acme/__init__.py", '"""Acme."""\n')
     _write(repo / "lib/other/helper.py", HELPER)
-    _write(repo / "scripts/lean_surface.py", SURFACE)
-    _write(repo / "docs/rules.toml", RULES)
 
 
 def _run(repo: Path, *argv: str) -> int:
@@ -92,8 +88,6 @@ def test_show_prints_each_kind_of_def_with_its_fields(repo: Path, capsys: pytest
         "public_key",
         "(text: str, *, width: int=...) -> tuple[int, ...]",
         "Digits first.",
-        "S",
-        "-",
     ]
     private = _line_of(CORE, "def _private(x=1, /, y: int = 2, *args, z, **kw) -> None:")
     assert _fields(lines, "_private") == [
@@ -101,24 +95,18 @@ def test_show_prints_each_kind_of_def_with_its_fields(repo: Path, capsys: pytest
         "_private",
         "(x=..., /, y: int=..., *args, z, **kw) -> None",
         "Private helper.",
-        "-",
-        "-",
     ]
     assert _fields(lines, "wrap") == [
         f"{CORE_PATH}:{_line_of(CORE, 'def wrap(line: str) -> str:')}",
         "wrap",
         "(line: str) -> str",
         "Wrap a line.",
-        "-",
-        "ACME-WRAP",
     ]
     assert _fields(lines, "Sizer.width") == [
         f"{CORE_PATH}:{_line_of(CORE, '    def width(self, text: str) -> int:')}",
         "Sizer.width",
         "(self, text: str) -> int",
         "Text width.",
-        "-",
-        "-",
     ]
 
 
@@ -128,11 +116,11 @@ def test_show_reads_the_folders_of_map_roots(repo: Path, capsys: pytest.CaptureF
     assert [text.split("\t")[1] for text in _lines(capsys)] == ["helper"]
 
 
-def test_query_is_a_case_insensitive_regex_over_name_doc_and_row(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_query_is_a_case_insensitive_regex_over_name_and_doc(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _project(repo)
     assert _run(repo, "show", "WRAP") == 0
     assert [text.split("\t")[1] for text in _lines(capsys)] == ["wrap"]
-    assert _run(repo, "show", "acme-wrap") == 0
+    assert _run(repo, "show", "wrap a") == 0
     assert [text.split("\t")[1] for text in _lines(capsys)] == ["wrap"]
     assert _run(repo, "show", "text width") == 0
     assert [text.split("\t")[1] for text in _lines(capsys)] == ["Sizer.width"]

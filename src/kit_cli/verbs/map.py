@@ -1,19 +1,16 @@
 """`kit map show [QUERY] [--pkg NAME]`, `kit map refs FILE:LINE:COL` and `kit map callers NAME`: find a def, its uses and its callers.
 
-`show` is stdlib `ast` only, so it runs on a broken tree. Its folders are `map.roots` in `.kit.toml` (default `["src"]`);
-a surface list (`scripts/lean_surface.py`) and a rules table (`docs/rules.toml`) add their columns when the project has them.
+`show` is stdlib `ast` only, so it runs on a broken tree. Its folders are `map.roots` in `.kit.toml` (default `["src"]`).
 `refs` and `callers` ask ty-find's `tyf` (pinned, run by uvx) about the workspace at the toplevel.
 """
 
 from __future__ import annotations
 
 import ast
-import importlib.util
 import os
 import re
 import subprocess
 import sys
-import tomllib
 from typing import TYPE_CHECKING
 
 from kit_cli.cli import Verb, refuse_dash
@@ -33,51 +30,6 @@ CALLER_DEPTH = "5"
 
 _DEF_TYPES = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 _Def = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
-
-
-def _surface_modules(root: Path) -> tuple[str, ...]:
-    """The dotted surface module paths that `scripts/lean_surface.py` lists; none when the project has no such file."""
-    path = root / "scripts" / "lean_surface.py"
-    if not path.is_file():
-        return ()
-    spec = importlib.util.spec_from_file_location("lean_surface", path)
-    if spec is None or spec.loader is None:
-        message = f"map: cannot load {path}; restore that file"
-        raise KitError(message)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return tuple(str(m) for m in module.surface_modules())
-
-
-def _rule_homes(root: Path) -> dict[str, list[str]]:
-    """Each `home` of `docs/rules.toml`, mapped to the ids of the rows that name it; none when the file is absent."""
-    path = root / "docs" / "rules.toml"
-    if not path.is_file():
-        return {}
-    rules = tomllib.loads(path.read_text(encoding="utf-8"))
-    homes: dict[str, list[str]] = {}
-    for row in rules.get("rule", []):
-        if "home" in row:
-            homes.setdefault(row["home"], []).append(row["id"])
-    return homes
-
-
-def _all_names(tree: ast.Module) -> set[str]:
-    """The string names a module's literal `__all__` lists (a non-literal value adds none)."""
-    names: set[str] = set()
-    for node in tree.body:
-        if not isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)) or node.value is None:
-            continue
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        if not any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
-            continue
-        try:
-            value = ast.literal_eval(node.value)
-        except ValueError:
-            continue
-        names.update(item for item in value if isinstance(item, str))
-    return names
 
 
 def _arg(arg: ast.arg, default: ast.expr | None) -> str:
@@ -158,7 +110,7 @@ def _parse_workspace(root: Path, roots: Iterable[str]) -> tuple[list[tuple[str, 
     return parsed, warnings
 
 
-def build_map(root: Path, roots: Iterable[str], surface: Iterable[str], query: str = "", pkg: str | None = None) -> tuple[list[str], list[str]]:
+def build_map(root: Path, roots: Iterable[str], query: str = "", pkg: str | None = None) -> tuple[list[str], list[str]]:
     """The map lines matching QUERY (a case-insensitive regex), and the warnings for the rest.
 
     A package is the first dotted part of a module name, its import name under a root.
@@ -168,13 +120,7 @@ def build_map(root: Path, roots: Iterable[str], surface: Iterable[str], query: s
     except re.error as err:
         message = f"map: QUERY {query!r} is not a regular expression ({err}); quote it as a regex"
         raise KitError(message) from err
-    surface_set = set(surface)
     parsed, warnings = _parse_workspace(root, roots)
-    surface_names: set[str] = set()
-    for _rel, dotted, tree in parsed:
-        if dotted in surface_set:
-            surface_names |= _all_names(tree)
-    homes = _rule_homes(root)
     packages = {dotted.partition(".")[0] for _rel, dotted, _tree in parsed}
     if pkg is not None and pkg not in packages:
         warnings.append(f"map: no package named {pkg!r} under map.roots; use an import name")
@@ -184,12 +130,9 @@ def build_map(root: Path, roots: Iterable[str], surface: Iterable[str], query: s
             continue
         for qual, node in _defs(tree.body):
             doc = _first_doc_line(node)
-            where = f"{rel}::{qual}"
-            rows = ",".join(homes.get(where, []))
-            if not (pattern.search(qual) or pattern.search(doc) or pattern.search(rows)):
+            if not (pattern.search(qual) or pattern.search(doc)):
                 continue
-            surface_flag = "S" if "." not in qual and qual in surface_names else "-"
-            text = "\t".join([f"{rel}:{node.lineno}", qual, _signature(node), doc, surface_flag, rows or "-"])
+            text = "\t".join([f"{rel}:{node.lineno}", qual, _signature(node), doc])
             found.append((rel, node.lineno, text))
     found.sort(key=lambda item: (item[0], item[1]))
     return [text for _rel, _line, text in found], warnings
@@ -204,13 +147,13 @@ def _roots(project: Project) -> list[str]:
 
 
 def _setup_show(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("query", nargs="?", default="", help="case-insensitive regex over qualname, doc line, row ids")
+    parser.add_argument("query", nargs="?", default="", help="case-insensitive regex over qualname and doc line")
     parser.add_argument("--pkg", default=None, help="limit to one package (import name) under map.roots")
 
 
 def _show(namespace: argparse.Namespace, ctx: Context) -> int:
     top = ctx.toplevel()
-    lines, warnings = build_map(top, _roots(ctx.project()), _surface_modules(top), namespace.query, namespace.pkg)
+    lines, warnings = build_map(top, _roots(ctx.project()), namespace.query, namespace.pkg)
     for warning in warnings:
         sys.stderr.write(warning + "\n")
     sys.stdout.write("".join(line + "\n" for line in lines))
