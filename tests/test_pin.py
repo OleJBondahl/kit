@@ -48,11 +48,6 @@ def test_pin_set_dash_refused(repo) -> None:
     assert cli.main(["pin", "set", "0.2.0", "--", "-x"], ctx=ctx_of(repo)) == USAGE
 
 
-def test_pin_set_without_kit_toml_exits_2(repo, capsys) -> None:
-    assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == USAGE
-    assert ".kit.toml" in capsys.readouterr().err
-
-
 class Fake:
     def __init__(self, code=0):
         self.calls = []
@@ -129,3 +124,10 @@ def test_pin_of_ignores_an_unreadable_or_non_string_pin(repo) -> None:
     assert pin_exec.pin_of(repo) is None
     (repo / ".kit.toml").write_text('kit = "0.4.0"\n')
     assert pin_exec.pin_of(repo) == "0.4.0"
+
+
+def test_pin_set_creates_an_absent_kit_toml(repo) -> None:
+    assert cli.main(["pin", "set", "0.1.1", str(repo)], ctx=ctx_of(repo)) == 0
+    assert (repo / ".kit.toml").read_text() == 'kit = "0.1.1"\n'
+    files = subprocess.run(["git", "show", "--name-only", "--format=", "kit-pin-0.1.1"], cwd=repo, capture_output=True, text=True, check=True)
+    assert files.stdout.strip() == ".kit.toml"

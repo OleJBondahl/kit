@@ -31,15 +31,13 @@ def pin_repo(repo: Path, version: str) -> str:
     """Commit the pin on a new branch of REPO; the line to tell the owner."""
     branch = f"kit-pin-{version}"
     path = repo / PROJECT_FILE
-    if not path.is_file():
-        raise KitError(f"no {PROJECT_FILE} in {repo}", USAGE)
     if git("status", "--porcelain", cwd=repo).strip():
         raise KitError(f"{repo} has uncommitted changes; commit or stash them first")
     if git_ok("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=repo):
         raise KitError(f"{repo} already has the branch {branch}")
     start = git("rev-parse", "--abbrev-ref", "HEAD", cwd=repo).strip()
     git("switch", "-q", "-c", branch, cwd=repo)
-    path.write_text(with_pin(path.read_text(encoding="utf-8"), version), encoding="utf-8")
+    path.write_text(with_pin(path.read_text(encoding="utf-8") if path.is_file() else "", version), encoding="utf-8")
     git("add", PROJECT_FILE, cwd=repo)
     git("commit", "-q", "-m", f"kit {version}", cwd=repo)
     return f"{repo}: branch {branch} (from {start}) holds `kit {version}`; land it as a one-line quick landing"
