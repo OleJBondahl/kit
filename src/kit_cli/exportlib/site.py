@@ -71,7 +71,7 @@ def verify_pages(remote: str, sha: str) -> None:
             say(f"step 5: Pages built {sha}")
             return
         if status == "errored":
-            stop(15, f"the Pages build of {sha} errored: {(build.get('error') or {}).get('message')}; {fix}")
+            stop(15, f"the Pages build of {sha} errored: {((build or {}).get('error') or {}).get('message')}; {fix}")
         if waited >= PAGES_POLL_LIMIT:
             stop(15, f"the Pages build of {sha} did not finish in {PAGES_POLL_LIMIT} s (status {status}); {fix}")
         time.sleep(PAGES_POLL_SECONDS)

@@ -37,4 +37,38 @@ A repo without `.kit.toml` gets exit 2 naming the file from every verb that need
 | 7, 8, 11, 12 | `land run`: see the land table below |
 | 75, 77, 78 | a check did not run (not red); a caller reruns once on 75 or 77 |
 
-`kit land run` table: filled in by the verb (design.md section "Land").
+
+## Land
+
+`kit land run [--base B] BRANCH... LOG`: gate, pre-gate, regen, golden and root-lines are all optional and come from `.kit.toml`
+(`gate`, `land.pre_gate`, `land.regen`, `land.golden`, `land.root_lines`). A gate that prints `CLOUD-RUN:` lines is judged on the
+last one. `{log}` in a gate command is substituted.
+
+| code | meaning |
+|---|---|
+| 0 | landed (every rider, for a batch) |
+| 1 | refused: linked worktree, no worktree on BRANCH, dirty worktree, `--no-gate` on a merge or batch, missing root line |
+| 2 | usage or config error (no `.kit.toml`, no gate, a NAME starting with "-") |
+| 3 | merge conflict left in progress, or a failed regen or resolve |
+| 4 | gate red |
+| 5 | BASE moved during the gate: rerun |
+| 6 | BRANCH not contained in origin/BASE after the push: worktree kept |
+| 7 | gate or pre-gate did not run (75, 77 or 78, or a cloud gate printed no verdict): nothing pushed |
+| 8 | batch: a rider is left for a later landing |
+| 9 | a git command failed |
+| 10 | pre-gate refused |
+| 11 | an empty or marker commit in the landing range |
+| 12 | `--pre-gate` differs from the configured `land.pre_gate` |
+
+`kit land run` never returns 75, 77 or 78 itself; it maps them to 7.
+
+## Keys by verb
+
+- `wt`: `wt.branch` (template, `{area}` and `{name}`), `wt.live` (command, `{branch}`; exit 0 = live, retire refuses), `wt.proof` (command, `{branch}`, prints JSON with `landed_at` and `assembled_at`).
+  `wt add` pushes the new branch with upstream, as the source did. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
+- `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
+- `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.
+- `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
+- `map`: `roots` (default `["src"]`).
+- Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
+- `pin set VERSION [REPO...]` edits `kit = ` and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from kit-cli==PIN kit` (guard `KIT_PINNED=1`; not for run-anywhere verbs).

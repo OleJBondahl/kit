@@ -75,7 +75,7 @@ class Settings(NamedTuple):
     keep: tuple[str, ...]
 
 
-def slug(path: Path) -> str:
+def slug(path: Path | str) -> str:
     """The folder name Claude Code gives a project path under ~/.claude/projects."""
     return re.sub(r"[^A-Za-z0-9]", "-", str(path))
 

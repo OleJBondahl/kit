@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, NoReturn
 from kit_cli.errors import REFUSED, USAGE, KitError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from pathlib import Path
 
 EXCLUDE_KEYS = {"basenames", "files", "globs"}
@@ -47,7 +47,7 @@ def say(line: str) -> None:
 
 
 @contextlib.contextmanager
-def timed(name: str) -> Iterator[None]:
+def timed(name: str) -> Generator[None]:
     """A UTC start line and an end line with the elapsed seconds around one sub-step."""
     say(f"STEP {name} start {now_iso()}")
     began = time.monotonic()

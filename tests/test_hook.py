@@ -63,6 +63,7 @@ def test_allowed_forms_pass(kit_repo) -> None:
 
 def test_no_cwd_keeps_general_denies() -> None:
     out = hook.deny_decision({"tool_input": {"command": "echo a; git stash"}})
+    assert out is not None
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "`git stash`" in out["hookSpecificOutput"]["permissionDecisionReason"]
 

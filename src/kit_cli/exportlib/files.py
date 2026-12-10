@@ -124,7 +124,7 @@ def replace_tree(base: Path, files: dict[str, bytes], keep: set[Path] | None = N
 def tree_entries(clone: Path, treeish: str) -> dict[str, str]:
     """Every path in TREEISH, trees included, mapped to its "mode type sha"."""
     out = git(clone, "ls-tree", "-r", "-t", "-z", treeish)
-    return dict(reversed(e.split("\t", 1)) for e in out.split("\0") if e)
+    return {parts[1]: parts[0] for e in out.split("\0") if e for parts in [e.split("\t", 1)]}
 
 
 def inside(path: str, folder: str) -> bool:
