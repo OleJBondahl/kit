@@ -290,3 +290,33 @@ def test_slug_and_reprefix() -> None:
     assert sync.reprefix("Old-x", "old", "New") == "New-x"
     assert sync.reprefix("other-x", "old", "New") is None
     assert sync.reprefix("same-x", "same", "same") == "same-x"
+
+
+def test_fscopy_copy_file_creates_folders_and_tree_copies_links(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src"
+    (src / "d").mkdir(parents=True)
+    (src / "d" / "f.txt").write_text("x")
+    (src / "dangling").symlink_to(tmp_path / "missing")
+    fscopy.copy_tree(src, tmp_path / "dst")
+    assert (tmp_path / "dst" / "d" / "f.txt").read_text() == "x"
+    assert (tmp_path / "dst" / "dangling").is_symlink()
+    (src / "dangling").unlink()
+    (tmp_path / "dst" / "dangling").unlink()
+    (src / "d" / "g.txt").write_text("y")
+    fscopy.copy_tree(src, tmp_path / "dst", merge=True)
+    assert (tmp_path / "dst" / "d" / "g.txt").read_text() == "y"
+    fscopy.copy_file(src / "d" / "f.txt", tmp_path / "n" / "m" / "f.txt")
+    assert (tmp_path / "n" / "m" / "f.txt").read_text() == "x"
+
+
+def test_fscopy_force_rmtree_removes_read_only_trees(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    tree = tmp_path / "t"
+    (tree / "sub").mkdir(parents=True)
+    (tree / "sub" / "f").write_text("x")
+    (tree / "sub").chmod(0)
+    fscopy.force_rmtree(tree)
+    assert not tree.exists()

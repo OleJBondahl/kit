@@ -248,3 +248,110 @@ def test_the_start_line_reports_the_gap_since_the_newest_release_exit_in_the_con
     assert "since_release_exit=" in capsys.readouterr().out
     export.start_line({"public": {}}, repo, repo / ".kit-state" / "publish" / "acme")
     assert "since_release_exit" not in capsys.readouterr().out
+
+
+def test_skip_ci_dry_run_reports_the_skip(tmp_path, capsys):
+    repo, _ = project_with_config(tmp_path)
+    assert cli.main(["export", "publish", str(repo), "1.2.3", "--dry-run", "--skip-ci"], ctx=ctx_for(tmp_path)) == 0
+    assert "ci SKIPPED (--skip-ci)" in capsys.readouterr().out
+
+
+def test_a_failing_sync_command_is_refused_with_step_13(tmp_path, capsys):
+    repo, _ = project_with_config(tmp_path)
+    (repo / "public.toml").write_text((repo / "public.toml").read_text().replace('sync = "true"', 'sync = "false"'))
+    git(repo, "add", "-A")
+    git(repo, *COMMIT, "bad sync")
+    assert cli.main(["export", "publish", str(repo), "1.2.3", "--dry-run"], ctx=ctx_for(tmp_path)) == 1
+    assert "the sync command failed" in capsys.readouterr().err
+
+
+def test_a_missing_config_file_exits_2_with_step_10(tmp_path, capsys):
+    repo, _ = project_with_config(tmp_path)
+    missing = tmp_path / "nope.toml"
+    assert cli.main(["export", "publish", str(repo), "1.2.3", "--dry-run", "--config", str(missing)], ctx=ctx_for(tmp_path)) == 2
+    assert "STOP[10]" in capsys.readouterr().err
+
+
+def fake_gh(folder: Path, exit_code: int) -> None:
+    folder.mkdir()
+    script = folder / "gh"
+    script.write_text(f"#!/bin/sh\necho gh-said-no >&2\nexit {exit_code}\n")
+    script.chmod(0o755)
+
+
+@pytest.mark.parametrize(("exit_code", "code"), [(0, 0), (1, 1)])
+def test_a_real_tagged_run_pushes_main_and_tag_then_creates_the_release(tmp_path, monkeypatch, capsys, exit_code, code):
+    repo, remote = project_with_config(tmp_path, 'tag = "v{version}"')
+    git(repo, "tag", "v1.2.3")
+    notes = tmp_path / "notes.md"
+    notes.write_text("what changed\n")
+    fake_gh(tmp_path / "bin", exit_code)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    argv = ["export", "publish", str(repo), "1.2.3", "--notes-file", str(notes)]
+    assert cli.main(argv, ctx=ctx_for(tmp_path)) == code
+    captured = capsys.readouterr()
+    tags = subprocess.run(["git", "-C", str(remote), "tag"], capture_output=True, text=True, check=True).stdout
+    assert "v1.2.3" in tags
+    assert ("step 4: done" in captured.out) == (code == 0)
+    assert ("gh release create" in captured.err) == (code == 1)
+
+
+def test_allowed_matches_path_globs_and_optional_patterns():
+    entries = [{"path": "docs/*.md"}, {"path": "x/*", "pattern": "^generic-"}]
+    assert scan.allowed("docs/a.md", "any", entries)
+    assert scan.allowed("x/f", "generic-key", entries)
+    assert not scan.allowed("x/f", "aws-key", entries)
+    assert not scan.allowed("src/a.md", "any", entries)
+
+
+def test_the_names_tool_exit_codes_and_a_missing_executable(tmp_path, monkeypatch):
+    args = argparse.Namespace(names_tool="tool {path}")
+    clone = tmp_path / "clone"
+
+    def clean(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(scan.subprocess, "run", clean)
+    assert scan.names_tool_hits(tmp_path, {}, clone, args) == []
+
+    def boom(cmd, **kwargs):
+        raise OSError("no such tool")
+
+    monkeypatch.setattr(scan.subprocess, "run", boom)
+    assert step_code(stopped(scan.names_tool_hits, tmp_path, {}, clone, args)) == "12"
+
+
+def scripted_gitleaks(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\nfor last; do :; done\n{body}\n")
+    path.chmod(0o755)
+
+
+def leak_args(repo: Path, tmp_path: Path):
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    (clone / "k.txt").write_text("secret\n")
+    state = tmp_path / "state"
+    state.mkdir()
+    return clone, state, argparse.Namespace(state_name=".kit-state", names_tool=None)
+
+
+def test_gitleaks_hits_list_findings_and_honour_the_allow_list(tmp_path):
+    repo = make_repo(tmp_path / "proj")
+    clone, state, args = leak_args(repo, tmp_path)
+    finding = f'[{{"File": "{clone / "k.txt"}", "RuleID": "aws-key", "StartLine": 3}}]'
+    scripted_gitleaks(repo / ".kit-state" / "tools" / "gitleaks", f"echo '{finding}' > \"$last\"\nexit 1")
+    assert scan.gitleaks_hits(repo, {}, clone, state, args) == ["k.txt:3: secret (aws-key)"]
+    allow = {"scan": {"allow": [{"path": "k.txt", "pattern": "aws"}]}}
+    assert scan.gitleaks_hits(repo, allow, clone, state, args) == []
+    assert step_code(stopped(scan.scan_tree, repo, {"scan": {}}, clone, args, state)) == "12"
+
+
+def test_gitleaks_crash_and_no_report_are_told_apart(tmp_path):
+    repo = make_repo(tmp_path / "proj")
+    clone, state, args = leak_args(repo, tmp_path)
+    tool = repo / ".kit-state" / "tools" / "gitleaks"
+    scripted_gitleaks(tool, "exit 0")
+    assert scan.gitleaks_hits(repo, {}, clone, state, args) == []
+    scripted_gitleaks(tool, "exit 7")
+    assert step_code(stopped(scan.gitleaks_hits, repo, {}, clone, state, args)) == "12"

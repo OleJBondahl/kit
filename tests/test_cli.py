@@ -69,3 +69,40 @@ def test_gitrun(repo) -> None:
     assert git_ok("rev-parse", "HEAD", cwd=repo)
     assert not git_ok("rev-parse", "nope", cwd=repo)
     assert run(["git", "status", "-s"], repo).returncode == 0
+
+
+def test_overview_help_and_bare_noun_listing(capsys) -> None:
+    assert cli.main([]) == 0
+    overview = capsys.readouterr().out
+    assert overview.startswith("usage: kit <noun> <verb>")
+    assert cli.main(["--help"]) == 0
+    assert capsys.readouterr().out == overview
+    assert cli.main(["wt"]) == 0
+    listing = capsys.readouterr().out
+    assert listing.startswith("kit wt add:")
+    assert cli.main(["wt", "--help"]) == 0
+    assert capsys.readouterr().out == listing
+
+
+def test_unknown_verb_names_the_verbs(capsys) -> None:
+    assert cli.main(["wt", "nope"]) == USAGE
+    assert "unknown verb 'nope'" in capsys.readouterr().err
+
+
+def test_registry_skips_a_missing_noun_but_not_a_broken_import(monkeypatch) -> None:
+    import importlib
+
+    real = importlib.import_module
+
+    def fake(name):
+        if name == "kit_cli.verbs.wt":
+            raise ModuleNotFoundError("gone", name=name)
+        if name == "kit_cli.verbs.map":
+            raise ModuleNotFoundError("other", name="elsewhere")
+        return real(name)
+
+    monkeypatch.setattr(importlib, "import_module", fake)
+    with pytest.raises(ModuleNotFoundError, match="other"):
+        cli.registry()
+    monkeypatch.setattr(cli, "NOUNS", [n for n in cli.NOUNS if n != "map"])
+    assert "wt" not in cli.registry()

@@ -113,3 +113,19 @@ def test_same_version_runs_here(pinned, monkeypatch) -> None:
     monkeypatch.setattr(pin_exec, "__version__", "0.1.0")
     assert pin_exec.maybe_reexec(["--version"], repo, {}) is None
     assert not fake.calls
+
+
+def test_default_runner_returns_the_exit_code_and_captured_stdout() -> None:
+    code, out = pin_exec.default_runner(["sh", "-c", "echo hi; exit 3"], {}, capture=True)
+    assert (code, out) == (3, "hi\n")
+    assert pin_exec.default_runner(["sh", "-c", "exit 0"], {}, capture=False) == (0, "")
+
+
+def test_pin_of_ignores_an_unreadable_or_non_string_pin(repo) -> None:
+    assert pin_exec.pin_of(repo) is None
+    (repo / ".kit.toml").write_text("kit = [\n")
+    assert pin_exec.pin_of(repo) is None
+    (repo / ".kit.toml").write_text("kit = 3\n")
+    assert pin_exec.pin_of(repo) is None
+    (repo / ".kit.toml").write_text('kit = "0.4.0"\n')
+    assert pin_exec.pin_of(repo) == "0.4.0"

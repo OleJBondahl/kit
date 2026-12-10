@@ -125,3 +125,125 @@ def test_subprocess_cli_smoke(kit_repo) -> None:
     )
     assert done.returncode == 0
     assert "kit wt retire" in done.stdout
+
+
+def test_segments_honour_quotes_escapes_and_heredocs() -> None:
+    from kit_cli.hooklib.rules import segments
+
+    assert segments('echo "a;b" && ls') == ['echo "a;b"', "ls"]
+    assert segments('echo "a\\"b;c"; ls') == ['echo "a\\"b;c"', "ls"]
+    assert segments(r"echo a\;b; ls") == [r"echo a\;b", "ls"]
+    assert segments("cat <<EOF\nx; y\nEOF\nls") == ["cat", "ls"]
+    assert segments("echo $(ls)") == ["echo $", "ls"]
+
+
+def test_words_strip_prefixes_and_survive_unbalanced_quotes() -> None:
+    from kit_cli.hooklib.rules import words
+
+    assert words("FOO=1 BAR=2 git status") == ["git", "status"]
+    assert words("! (git stash") == ["git", "stash"]
+    assert words("echo 'open") == ["echo", "'open"]
+
+
+def test_git_sub_skips_dash_c_and_dash_big_c() -> None:
+    from kit_cli.hooklib.rules import git_sub
+
+    assert git_sub(["git", "-C", "x", "-c", "a=b", "push", "-f"]) == ("push", ["-f"])
+    assert git_sub(["git"]) == ("", [])
+
+
+@pytest.mark.parametrize(
+    ("argv", "key"),
+    [
+        (["git", "push", "origin", "+main"], "push"),
+        (["git", "push", "-f"], "push"),
+        (["git", "push", "origin", ":main"], "push"),
+        (["git", "push", "--delete", "v1"], "push"),
+        (["git", "push", "--delete", "origin", "topic"], "branch"),
+        (["git", "push", "origin", ":topic"], "branch"),
+        (["git", "push", "origin", "topic"], None),
+        (["git", "stash", "list"], None),
+        (["git", "stash", "show"], None),
+        (["git", "stash", "pop"], "stash"),
+        (["git", "restore", "--staged", "a"], None),
+        (["git", "restore", "a"], "discard-edits"),
+        (["git", "reset", "--soft", "HEAD~1"], "discard-soft"),
+        (["git", "checkout", "main", "--", "a"], "discard-take"),
+        (["git", "clean", "-fd"], "discard"),
+        (["git", "checkout", "."], "discard-edits"),
+        (["pkill", "x"], "kill"),
+        (["taskkill", "/IM", "x.exe"], "kill"),
+        (["taskkill", "/PID", "4"], None),
+        (["Stop-Process", "-Name", "x"], "kill"),
+        (["Stop-Process", "-Id", "4"], None),
+        (["python3", "x.py"], "python"),
+        (["/usr/bin/python", "x.py"], "python"),
+        (["ls"], None),
+    ],
+)
+def test_general_key(argv, key) -> None:
+    from kit_cli.hooklib.rules import general_key
+
+    assert general_key(argv) == key
+
+
+@pytest.mark.parametrize(
+    ("segment", "key"),
+    [
+        ("until grep -q x f", "wait"),
+        ("git show origin/main:a.txt", "show"),
+        ("git ls-tree origin/main", "show"),
+        ("git ls-tree -r origin/main", None),
+        ("git merge-base --is-ancestor a origin/main", "contains"),
+        ("git log", None),
+        ("ls", None),
+    ],
+)
+def test_origin_main_key(segment, key) -> None:
+    from kit_cli.hooklib.rules import origin_main_key, words
+
+    assert origin_main_key(segment, words(segment)) == key
+
+
+def test_raw_key_forms() -> None:
+    from kit_cli.hooklib.rules import raw_key, words
+
+    def key(command: str) -> str | None:
+        return raw_key(words(command), ".state")
+
+    assert key("kill 5") == "proc"
+    assert key("xargs kill") == "proc"
+    assert key("sed -i s/a/b/ X/ORCHESTRATOR-STATE.md") is None
+    assert key("sed -i /LOG/d X/ORCHESTRATOR-STATE.md") == "state-log"
+    assert key("rm -rf .state/x") == "scratch"
+    assert key("rm -rf /tmp/claude-1/x") == "scratch"
+    assert key("rm -rf build") is None
+    assert key("rm a") is None
+
+
+def test_kit_key_take_copy_and_show_to_file(kit_repo) -> None:
+    from kit_cli.hooklib.rules import kit_key, words
+
+    show = "git show main:a.txt > out.txt"
+    assert kit_key(show, words(show), ".state", str(kit_repo)) == "take-copy"
+    plain = "git status"
+    assert kit_key(plain, words(plain), ".state", str(kit_repo)) is None
+
+
+def test_copy_from_primary_inside_a_linked_worktree(kit_repo, tmp_path) -> None:
+    from kit_cli.hooklib.rules import copies_tracked_from_primary
+
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "side", str(linked)], cwd=kit_repo, check=True)
+    assert copies_tracked_from_primary(["cp", str(kit_repo / "a.txt"), "."], str(linked))
+    assert not copies_tracked_from_primary(["cp", str(kit_repo / "new.txt"), "."], str(linked))
+    assert not copies_tracked_from_primary(["cp", "a.txt", "b.txt"], str(kit_repo))
+    (linked / ".kit.toml").write_text('kit = "0.1.0"\n')
+    assert "kit wt take" in decide(f"cp {kit_repo / 'a.txt'} .", linked)
+
+
+def test_run_returns_empty_when_the_tool_is_missing(tmp_path) -> None:
+    from kit_cli.hooklib.rules import run
+
+    assert run(["kit-no-such-tool"], str(tmp_path)) == ""
+    assert run(["git", "--version"], str(tmp_path)).startswith("git version")

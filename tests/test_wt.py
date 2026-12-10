@@ -391,3 +391,74 @@ def test_every_git_verb_needs_a_config_and_refuses_a_dash_name(argv: tuple[str, 
     assert (code, ".kit.toml" in err) == (USAGE, True)
     if argv[0] != "sync":
         assert kit(clone, argv[0], "--", *(["-x"] if argv[0] != "take" else ["HEAD", "-x"]), capsys=capsys)[0] == USAGE
+
+
+# --- library edges ------------------------------------------------------------------------------------
+
+
+def test_pick_of_an_already_applied_commit_aborts_and_says_so(clone: Path, capsys) -> None:
+    sha = other_branch(clone, "src", "b.txt", "b\n")
+    target = made(clone, "box-fix", capsys)
+    assert kit(target, "pick", sha, capsys=capsys)[0] == 0
+    code, _, err = kit(target, "pick", sha, capsys=capsys)
+    assert (code, "no conflict" in err) == (1, True)
+    assert sh(target, "git", "status", "--porcelain") == ""
+
+
+def test_sync_refuses_when_origin_cannot_be_fetched(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    sh(target, "git", "remote", "set-url", "origin", str(clone.parent / "missing"))
+    code, _, err = kit(target, "sync", capsys=capsys)
+    assert (code, "fetch origin main failed" in err) == (1, True)
+
+
+def test_restore_from_a_source_git_cannot_read_is_refused(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    code, _, err = kit(target, "take", "HEAD", "nothere.txt", capsys=capsys)
+    assert (code, "git restore failed" in err) == (1, True)
+
+
+def test_a_worktree_on_main_is_not_a_work_worktree(clone: Path) -> None:
+    from kit_cli.errors import KitError
+    from kit_cli.wtlib import guards
+
+    side = clone.parent / "side"
+    sh(clone, "git", "switch", "-q", "-c", "other")
+    sh(clone, "git", "worktree", "add", "-q", str(side), "main")
+    with pytest.raises(KitError, match="on branch main"):
+        guards.guard_work_worktree(side)
+
+
+def test_git_or_refuse_names_the_failed_command(clone: Path) -> None:
+    from kit_cli.errors import KitError
+    from kit_cli.wtlib import guards
+
+    assert guards.git_or_refuse("rev-parse", "HEAD", cwd=clone).strip()
+    with pytest.raises(KitError, match=r"git rev-parse --verify nope failed"):
+        guards.git_or_refuse("rev-parse", "--verify", "nope", cwd=clone)
+
+
+def test_archive_refusals_leave_nothing_deleted(clone: Path, tmp_path: Path) -> None:
+    from kit_cli.errors import KitError
+    from kit_cli.wtlib import archive
+
+    with pytest.raises(KitError, match="no local or origin ref"):
+        archive.archive_branch(clone, "ghost", tmp_path / "arch")
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, not a folder")
+    sha = sh(clone, "git", "rev-parse", "HEAD").strip()
+    with pytest.raises(KitError, match="nothing deleted"):
+        archive.archive_commit(clone, sha, "x", blocker / "arch", "20260101")
+    refs = archive.archive_branch(clone, "main", tmp_path / "arch", "20260101")
+    assert refs == ["refs/archive/20260101/main", "refs/archive/20260101/main@origin"]
+    again = archive.archive_commit(clone, sha, "main", tmp_path / "arch", "20260101")
+    assert again == "refs/archive/20260101/main"
+
+
+def test_archive_state_of_a_worktree_without_a_state_folder_copies_nothing(tmp_path: Path) -> None:
+    from kit_cli.wtlib import archive
+
+    work = tmp_path / "w"
+    work.mkdir()
+    done, count = archive.archive_state(work, tmp_path / "primary", ".kit-state")
+    assert (done, count) == (tmp_path / "primary" / ".kit-state" / "done" / "w", 0)
