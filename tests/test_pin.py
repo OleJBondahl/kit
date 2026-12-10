@@ -17,7 +17,7 @@ def commit_all(repo):
 
 
 def test_pin_set_commits_on_branch(repo, capsys) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.1.1"\n# keep\ngate = "just ci"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.2"\n# keep\ngate = "just ci"\n')
     commit_all(repo)
     assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == 0
     assert "kit-pin-0.2.0" in capsys.readouterr().out
@@ -37,7 +37,7 @@ def test_pin_set_creates_key_and_uses_machine_repos(repo) -> None:
 
 
 def test_pin_set_refuses_dirty_and_existing_branch(repo) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.1.1"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.2"\n')
     assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == REFUSED
     commit_all(repo)
     subprocess.run(["git", "branch", "kit-pin-0.2.0"], cwd=repo, check=True)
@@ -133,7 +133,7 @@ def test_pin_of_ignores_an_unreadable_or_non_string_pin(repo) -> None:
 
 
 def test_pin_set_creates_an_absent_kit_toml(repo) -> None:
-    assert cli.main(["pin", "set", "0.1.1", str(repo)], ctx=ctx_of(repo)) == 0
-    assert (repo / ".kit.toml").read_text() == 'kit = "0.1.1"\n'
-    files = subprocess.run(["git", "show", "--name-only", "--format=", "kit-pin-0.1.1"], cwd=repo, capture_output=True, text=True, check=True)
+    assert cli.main(["pin", "set", "0.1.2", str(repo)], ctx=ctx_of(repo)) == 0
+    assert (repo / ".kit.toml").read_text() == 'kit = "0.1.2"\n'
+    files = subprocess.run(["git", "show", "--name-only", "--format=", "kit-pin-0.1.2"], cwd=repo, capture_output=True, text=True, check=True)
     assert files.stdout.strip() == ".kit.toml"
