@@ -18,6 +18,7 @@ Keys live in the machine file `~/.config/kit/config.toml` table `[sync]`; the `.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import time
@@ -53,7 +54,7 @@ class Settings(NamedTuple):
     root: Path
     dest: Path
     clones: tuple[str, ...]
-    backup_slug: str
+    backup_slug: str | None
     projects: Path
     note_days: int
     max_bytes: int
@@ -106,7 +107,7 @@ def settings(ctx: Context, root_arg: str | None) -> Settings:
         root=root,
         dest=Path(_lookup(ctx, "dest") or ctx.toplevel()).expanduser().resolve(),
         clones=clones,
-        backup_slug=str(_lookup(ctx, "backup_slug") or slug(root)),
+        backup_slug=str(_lookup(ctx, "backup_slug")) if _lookup(ctx, "backup_slug") else None,
         projects=Path(_lookup(ctx, "projects") or "~/.claude/projects").expanduser(),
         note_days=int(_lookup(ctx, "note_days") or 60),
         max_bytes=int(_lookup(ctx, "max_bytes") or 0),
@@ -136,16 +137,45 @@ def _fixed(cfg: Settings) -> list[Plan]:
     return plans
 
 
+MANIFEST = "sync-manifest.json"
+
+
+def pushed_slug(cfg: Settings) -> str:
+    """The slug the backup's auto-memory folders are keyed by: `backup_slug`, else the slug of root."""
+    return cfg.backup_slug or slug(cfg.root)
+
+
+def write_manifest(cfg: Settings) -> None:
+    """Record, in the backup, the slug its auto-memory folders are keyed by."""
+    path = cfg.dest / MANIFEST
+    path.write_text(json.dumps({"root_slug": pushed_slug(cfg)}, indent=2) + "\n", encoding="utf-8")
+
+
+def restored_slug(cfg: Settings) -> str:
+    """The slug the backup was made under: `backup_slug` when set, else its manifest; no manifest is refused."""
+    if cfg.backup_slug:
+        return cfg.backup_slug
+    path = cfg.dest / MANIFEST
+    if not path.is_file():
+        raise KitError(
+            f"{cfg.dest} has no {MANIFEST} (an old backup): restoring would write into the wrong memory folders; "
+            "set `backup_slug` in the `[sync]` table to the slug of the root the backup was made on",
+            USAGE,
+        )
+    return str(json.loads(path.read_text(encoding="utf-8"))["root_slug"])
+
+
 def push_plan(cfg: Settings, skips: Skips) -> list[Plan]:
     """Every live source, auto-memory keyed by the backup's slug; a memory folder left out is recorded in SKIPS."""
     plans = _fixed(cfg)
     for folder in sorted(cfg.projects.glob("*")):
-        key = reprefix(folder.name, slug(cfg.root), cfg.backup_slug)
+        pushed = pushed_slug(cfg)
+        key = reprefix(folder.name, slug(cfg.root), pushed)
         if not (folder / "memory").is_dir():
             continue
         if SCRATCH_SLUG in folder.name:
             skips.setdefault("scratch-memory", []).extend(files_of(folder / "memory"))
-        elif key and any(slug(name) in key[len(cfg.backup_slug) :] for name in cfg.clones):
+        elif key and any(slug(name) in key[len(pushed) :] for name in cfg.clones):
             plans.append(Plan("dir", f"auto-memory/{key}", folder / "memory"))
         else:
             skips.setdefault("other-memory", []).extend(files_of(folder / "memory"))
@@ -155,10 +185,11 @@ def push_plan(cfg: Settings, skips: Skips) -> list[Plan]:
 def restore_plan(cfg: Settings) -> list[Plan]:
     """Each Plan's `key` is the backup path to read and its `home` the destination."""
     plans = _fixed(cfg)
+    made_on = restored_slug(cfg)
     for memory in sorted((cfg.dest / "auto-memory").glob("*")):
-        new = reprefix(memory.name, cfg.backup_slug, slug(cfg.root))
+        new = reprefix(memory.name, made_on, slug(cfg.root))
         if new is None:
-            sys.stdout.write(f"skip    {memory} (slug does not start with {cfg.backup_slug})\n")
+            sys.stdout.write(f"skip    {memory} (slug does not start with {made_on})\n")
             continue
         plans.append(Plan("dir", f"auto-memory/{memory.name}", cfg.projects / new / "memory"))
     return plans
@@ -213,6 +244,7 @@ def push(cfg: Settings, *, dry_run: bool, check: bool) -> None:
             sys.stdout.write(f"absent  {plan.home} (its backup is left alone)\n")
     report(skips, listing=check)
     if not (dry_run or check):
+        write_manifest(cfg)
         _commit_and_push(cfg.dest)
 
 

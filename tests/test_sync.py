@@ -39,12 +39,14 @@ def _git(cwd: Path, *argv: str) -> str:
     return subprocess.run(["git", *argv], cwd=cwd, check=True, text=True, capture_output=True).stdout
 
 
-def _write_config(box: Box, extra: str = "") -> None:
+def _write_config(box: Box, extra: str = "", *, backup_slug: bool = True) -> None:
     config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
-        f'[sync]\nroot = "{box.root}"\nclones = ["acme-dev"]\nprojects = "{box.projects}"\nbackup_slug = "{BACKUP_SLUG}"\n'
-        'caches = ["sweep-cache", "build-store-*"]\nbulk = ["cloud-runs/*.log"]\n' + extra,
+        f'[sync]\nroot = "{box.root}"\nclones = ["acme-dev"]\nprojects = "{box.projects}"\n'
+        + (f'backup_slug = "{BACKUP_SLUG}"\n' if backup_slug else "")
+        + 'caches = ["sweep-cache", "build-store-*"]\nbulk = ["cloud-runs/*.log"]\n'
+        + extra,
     )
 
 
@@ -224,6 +226,41 @@ def test_restore_copies_back_and_reslugs_memory(pushed, tmp_path: Path, capsys) 
     assert (newroot / "acme-dev" / ".kit-state" / "NOTE-new.md").is_file()
     assert (newroot / "acme-dev" / ".claude" / "settings.local.json").is_file()
     assert (box.projects / (sync.slug(newroot) + "-acme-dev") / "memory" / "MEMORY.md").is_file()
+
+
+def _tree_bytes(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def test_restore_to_another_root_leaves_the_live_memory_folders_alone(box: Box, tmp_path: Path) -> None:
+    _write_config(box, backup_slug=False)  # no backup_slug: the slug comes from the backup's manifest
+    assert box.kit("sync", "push") == 0
+    live = box.projects / (sync.slug(box.root) + "-acme-dev") / "memory"
+    before = _tree_bytes(box.projects)
+    other = tmp_path / "other"
+    (other / "acme-dev").mkdir(parents=True)
+    assert box.kit("sync", "restore", "--root", str(other)) == 0
+    target = box.projects / (sync.slug(other) + "-acme-dev") / "memory"
+    assert _tree_bytes(target) == _tree_bytes(live)
+    assert {k: v for k, v in _tree_bytes(box.projects).items() if k.startswith(live.parent.name + "/")} == before
+    assert sorted(p.name for p in box.projects.iterdir()) == sorted([live.parent.name, target.parent.name])
+
+
+def test_restore_of_a_backup_with_no_manifest_is_refused_unless_backup_slug_is_given(box: Box, tmp_path: Path, capsys) -> None:
+    _write_config(box, backup_slug=False)
+    assert box.kit("sync", "push") == 0
+    (box.repo / sync.MANIFEST).unlink()
+    other = tmp_path / "other"
+    (other / "acme-dev").mkdir(parents=True)
+    capsys.readouterr()
+    assert box.kit("sync", "restore", "--root", str(other)) == 2
+    assert "backup_slug" in capsys.readouterr().err
+    assert not (other / "acme-dev" / ".kit-state").exists()
+    assert sorted(p.name for p in box.projects.iterdir()) == [sync.slug(box.root) + "-acme-dev"]
+    config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
+    config.write_text(config.read_text() + f'backup_slug = "{sync.slug(box.root)}"\n')
+    assert box.kit("sync", "restore", "--root", str(other)) == 0
+    assert (box.projects / (sync.slug(other) + "-acme-dev") / "memory" / "MEMORY.md").is_file()
 
 
 def test_restore_dry_run_writes_nothing(pushed, tmp_path: Path, capsys) -> None:
