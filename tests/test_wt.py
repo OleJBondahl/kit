@@ -10,7 +10,7 @@ from kit_cli.config import Context
 from kit_cli.errors import USAGE
 from kit_cli.verbs import wt
 
-KIT_TOML = 'kit = "0.1.1"\n'
+KIT_TOML = 'kit = "0.1.2"\n'
 
 
 def sh(cwd: Path, *argv: str) -> str:

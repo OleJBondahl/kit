@@ -16,7 +16,7 @@ STAMP = r"- \d{4}-\d{2}-\d{2} \d{2}:\d{2} "
 
 def _state(repo: Path, body: str | None = BODY, state_dir: str = ".kit-state") -> Path:
     """Write `.kit.toml` and the state file under its state directory; return the file."""
-    (repo / ".kit.toml").write_text(f'kit = "0.1.1"\nstate_dir = "{state_dir}"\n')
+    (repo / ".kit.toml").write_text(f'kit = "0.1.2"\nstate_dir = "{state_dir}"\n')
     path = repo / state_dir / "ORCHESTRATOR-STATE.md"
     if body is not None:
         path.parent.mkdir(parents=True, exist_ok=True)

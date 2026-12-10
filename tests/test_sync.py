@@ -11,7 +11,7 @@ from typing import NamedTuple
 import pytest
 
 from kit_cli import cli
-from kit_cli.config import Context
+from kit_cli.config import SYNC_KEYS, Context
 from kit_cli.verbs import sync
 
 BACKUP_SLUG = "C--Users-someone-Work"
@@ -39,12 +39,14 @@ def _git(cwd: Path, *argv: str) -> str:
     return subprocess.run(["git", *argv], cwd=cwd, check=True, text=True, capture_output=True).stdout
 
 
-def _write_config(box: Box, extra: str = "") -> None:
+def _write_config(box: Box, extra: str = "", *, backup_slug: bool = True) -> None:
     config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
-        f'[sync]\nroot = "{box.root}"\nclones = ["acme-dev"]\nprojects = "{box.projects}"\nbackup_slug = "{BACKUP_SLUG}"\n'
-        'caches = ["sweep-cache", "build-store-*"]\nbulk = ["cloud-runs/*.log"]\n' + extra,
+        f'[sync]\nroot = "{box.root}"\nclones = ["acme-dev"]\nprojects = "{box.projects}"\n'
+        + (f'backup_slug = "{BACKUP_SLUG}"\n' if backup_slug else "")
+        + 'caches = ["sweep-cache", "build-store-*"]\nbulk = ["cloud-runs/*.log"]\n'
+        + extra,
     )
 
 
@@ -61,6 +63,7 @@ def box(repo: Path, tmp_path: Path) -> Box:
     memory.mkdir(parents=True)
     (memory / "MEMORY.md").write_text("x")
     (root / "acme-dev" / ".claude").mkdir(parents=True)
+    (root / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\n')
     (root / "acme-dev" / ".claude" / "settings.local.json").write_text("{}")
     for rel in STATE_FILES:
         (state / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -218,6 +221,7 @@ def test_restore_copies_back_and_reslugs_memory(pushed, tmp_path: Path, capsys) 
     newroot = tmp_path / "other"
     newroot.mkdir()
     (newroot / "acme-dev").mkdir()
+    (newroot / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\n')
     _write_config(box)
     assert box.kit("sync", "restore", "--root", str(newroot)) == 0
     assert capsys.readouterr().out.endswith("restored\n")
@@ -226,17 +230,57 @@ def test_restore_copies_back_and_reslugs_memory(pushed, tmp_path: Path, capsys) 
     assert (box.projects / (sync.slug(newroot) + "-acme-dev") / "memory" / "MEMORY.md").is_file()
 
 
+def _tree_bytes(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def test_restore_to_another_root_leaves_the_live_memory_folders_alone(box: Box, tmp_path: Path) -> None:
+    _write_config(box, backup_slug=False)  # no backup_slug: the slug comes from the backup's manifest
+    assert box.kit("sync", "push") == 0
+    live = box.projects / (sync.slug(box.root) + "-acme-dev") / "memory"
+    before = _tree_bytes(box.projects)
+    other = tmp_path / "other"
+    (other / "acme-dev").mkdir(parents=True)
+    (other / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\n')
+    assert box.kit("sync", "restore", "--root", str(other)) == 0
+    target = box.projects / (sync.slug(other) + "-acme-dev") / "memory"
+    assert _tree_bytes(target) == _tree_bytes(live)
+    assert {k: v for k, v in _tree_bytes(box.projects).items() if k.startswith(live.parent.name + "/")} == before
+    assert sorted(p.name for p in box.projects.iterdir()) == sorted([live.parent.name, target.parent.name])
+
+
+def test_restore_of_a_backup_with_no_manifest_is_refused_unless_backup_slug_is_given(box: Box, tmp_path: Path, capsys) -> None:
+    _write_config(box, backup_slug=False)
+    assert box.kit("sync", "push") == 0
+    (box.repo / sync.MANIFEST).unlink()
+    other = tmp_path / "other"
+    (other / "acme-dev").mkdir(parents=True)
+    (other / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\n')
+    capsys.readouterr()
+    assert box.kit("sync", "restore", "--root", str(other)) == 2
+    assert "backup_slug" in capsys.readouterr().err
+    assert not (other / "acme-dev" / ".kit-state").exists()
+    assert sorted(p.name for p in box.projects.iterdir()) == [sync.slug(box.root) + "-acme-dev"]
+    config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
+    config.write_text(config.read_text() + f'backup_slug = "{sync.slug(box.root)}"\n')
+    assert box.kit("sync", "restore", "--root", str(other)) == 0
+    assert (box.projects / (sync.slug(other) + "-acme-dev") / "memory" / "MEMORY.md").is_file()
+
+
 def test_restore_dry_run_writes_nothing(pushed, tmp_path: Path, capsys) -> None:
     _, box, _ = pushed
     newroot = tmp_path / "other"
+    (newroot / "acme-dev").mkdir(parents=True)
+    (newroot / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\n')
     assert box.kit("sync", "restore", "--root", str(newroot), "--dry-run") == 0
     out = capsys.readouterr().out
     assert "copydir" in out
-    assert not newroot.exists()
+    assert sorted(p.name for p in (newroot / "acme-dev").iterdir()) == [".kit.toml"]
+    assert not (box.projects / (sync.slug(newroot) + "-acme-dev")).exists()
 
 
 def test_off_without_the_key_exits_2_naming_it(box: Box, capsys) -> None:
-    (box.repo / ".kit.toml").write_text('kit = "0.1.1"\n')
+    (box.repo / ".kit.toml").write_text('kit = "0.1.2"\n')
     assert box.kit("sync", "push") == 2
     assert "key `sync`" in capsys.readouterr().err
     assert box.kit("sync", "restore") == 2
@@ -285,6 +329,23 @@ def test_help_documents_the_config_keys(capsys) -> None:
     assert "--check" in out
 
 
+def test_every_documented_sync_key_is_accepted_and_an_unknown_one_refused(box: Box, capsys) -> None:
+    assert {"clones", "dest", "backup_slug", "root", "projects", "note_days", "max_bytes", "bulk", "caches", "durable", "keep"} == set(SYNC_KEYS)
+    for key in SYNC_KEYS:
+        (box.repo / ".kit.toml").write_text(f"[sync]\n{key} = 1\n")
+        Context(cwd=box.repo, env=box.env).project()  # raises KitError on a refused key
+    (box.repo / ".kit.toml").write_text("[sync]\nbogus = 1\n")
+    assert box.kit("sync", "push", "--check") == 2
+    assert "bogus" in capsys.readouterr().err
+
+
+def test_help_lists_exactly_the_documented_keys(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["sync", "push", "--help"])
+    out = capsys.readouterr().out
+    assert all(f"  {key} " in out for key in SYNC_KEYS)
+
+
 def test_slug_and_reprefix() -> None:
     assert sync.slug(Path("/a/b.c")) == "-a-b-c"
     assert sync.reprefix("Old-x", "old", "New") == "New-x"
@@ -311,6 +372,61 @@ def test_fscopy_copy_file_creates_folders_and_tree_copies_links(tmp_path: Path) 
     assert (tmp_path / "n" / "m" / "f.txt").read_text() == "x"
 
 
+def test_fscopy_merge_never_writes_through_a_link_at_a_destination(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "file.txt").write_text("backup")
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep")
+    (dst / "file.txt").symlink_to(outside)
+    fscopy.copy_tree(src, dst, merge=True)
+    assert outside.read_text() == "keep"
+    assert (dst / "file.txt").is_file()
+    assert not (dst / "file.txt").is_symlink()
+    assert (dst / "file.txt").read_text() == "backup"
+
+
+def test_fscopy_copy_file_never_writes_through_a_link_at_a_destination(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src.txt"
+    src.write_text("backup")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep")
+    (tmp_path / "dst.txt").symlink_to(outside)
+    fscopy.copy_file(src, tmp_path / "dst.txt")
+    assert outside.read_text() == "keep"
+    assert (tmp_path / "dst.txt").is_file()
+    assert not (tmp_path / "dst.txt").is_symlink()
+    assert (tmp_path / "dst.txt").read_text() == "backup"
+
+
+def test_fscopy_merge_replaces_a_read_only_file_so_a_second_restore_succeeds(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src"
+    (src / "objects").mkdir(parents=True)
+    (src / "objects" / "pack").write_text("backup")
+    (src / "objects" / "pack").chmod(0o444)
+    single = tmp_path / "single.txt"
+    single.write_text("backup")
+    single.chmod(0o444)
+    dst = tmp_path / "dst"
+    fscopy.copy_tree(src, dst, merge=True)
+    fscopy.copy_file(single, tmp_path / "copied.txt")
+    fscopy.copy_tree(src, dst, merge=True)
+    fscopy.copy_file(single, tmp_path / "copied.txt")
+    got = dst / "objects" / "pack"
+    assert got.read_text() == "backup"
+    assert got.stat().st_mode & 0o777 == 0o444
+    assert (tmp_path / "copied.txt").read_text() == "backup"
+    assert (tmp_path / "copied.txt").stat().st_mode & 0o777 == 0o444
+
+
 def test_fscopy_force_rmtree_removes_read_only_trees(tmp_path: Path) -> None:
     from kit_cli.synclib import fscopy
 
@@ -323,7 +439,7 @@ def test_fscopy_force_rmtree_removes_read_only_trees(tmp_path: Path) -> None:
 
 
 def _own_state(box: Box, name: str = "st") -> Path:
-    (box.root / "acme-dev" / ".kit.toml").write_text(f'kit = "0.1.1"\nstate_dir = "{name}"\n')
+    (box.root / "acme-dev" / ".kit.toml").write_text(f'kit = "0.1.2"\nstate_dir = "{name}"\n')
     own = box.root / "acme-dev" / name
     own.mkdir()
     (own / "NOTE-own.md").write_text("own")
@@ -349,7 +465,7 @@ def test_round_trip_reproduces_state_and_memory_byte_for_byte(box: Box, tmp_path
     assert box.kit("sync", "push") == 0
     newroot = tmp_path / "other"
     (newroot / "acme-dev").mkdir(parents=True)
-    (newroot / "acme-dev" / ".kit.toml").write_text('kit = "0.1.1"\nstate_dir = "st"\n')
+    (newroot / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\nstate_dir = "st"\n')
     assert box.kit("sync", "restore", "--root", str(newroot)) == 0
     for name in ("NOTE-own.md", "bin.dat"):
         assert (newroot / "acme-dev" / "st" / name).read_bytes() == (own / name).read_bytes()
@@ -368,3 +484,71 @@ def test_every_skipped_class_names_its_reason(box: Box, capsys) -> None:
     assert all("(" in line and line.endswith(")") for line in lines)
     assert any(line.startswith("skipped: other-memory 1 files") for line in lines)
     assert any(line.startswith("skipped: scratch-memory 1 files") for line in lines)
+
+
+def _link_state(box: Box) -> None:
+    outside = box.root.parent / "elsewhere"
+    outside.mkdir()
+    (box.state / "pytest-tmp").mkdir()
+    (box.state / "pytest-tmp" / "real").mkdir()
+    (box.state / "pytest-tmp" / "inside").symlink_to("real")
+    (box.state / "pytest-tmp" / "current").symlink_to(outside)
+
+
+def test_push_skips_a_link_pointing_outside_the_clone_and_names_it(box: Box, capsys) -> None:
+    _link_state(box)
+    assert box.kit("sync", "push") == 0
+    out = capsys.readouterr().out
+    assert "skipped: link 1 files" in out
+    copied = box.repo / "acme-dev" / ".kit-state" / "pytest-tmp"
+    assert not (copied / "current").is_symlink()
+    assert (copied / "inside").is_symlink()
+
+
+def test_restore_twice_succeeds_and_the_trees_are_equal(box: Box, tmp_path: Path) -> None:
+    _link_state(box)
+    (box.state / "pytest-tmp" / "current").unlink()  # a pushed link points inside the clone
+    (box.state / "pytest-tmp" / "current").symlink_to("real")
+    assert box.kit("sync", "push") == 0
+    other = tmp_path / "other"
+    (other / "acme-dev").mkdir(parents=True)
+    (other / "acme-dev" / ".kit.toml").write_text('kit = "0.1.2"\n')
+    for _ in range(2):
+        assert box.kit("sync", "restore", "--root", str(other)) == 0
+    got = other / "acme-dev" / ".kit-state" / "pytest-tmp"
+    assert (got / "current").readlink() == Path("real")
+    assert sorted(p.name for p in got.iterdir()) == ["current", "inside", "real"]
+
+
+def test_an_absent_clone_is_left_alone_and_not_refused(box: Box, capsys) -> None:
+    config = Path(box.env["XDG_CONFIG_HOME"]) / "kit" / "config.toml"
+    config.write_text(config.read_text().replace('clones = ["acme-dev"]', 'clones = ["acme-dev", "gone-dev"]'))
+    assert box.kit("sync", "push") == 0
+    out = capsys.readouterr().out
+    assert any(line.startswith("absent") and "gone-dev" in line for line in out.splitlines())
+    assert (box.repo / "acme-dev" / ".kit-state" / "tick.log").is_file()
+
+
+@pytest.mark.parametrize("verb", ["push", "restore"])
+def test_a_clone_without_project_file_is_refused_by_name(box: Box, capsys, verb: str) -> None:
+    (box.root / "acme-dev" / ".kit.toml").unlink()
+    assert box.kit("sync", verb) == 2
+    err = capsys.readouterr().err
+    assert "acme-dev" in err
+    assert "add .kit.toml with state_dir" in err
+
+
+def test_a_folder_link_inside_a_skipped_folder_is_counted_in_its_class(box: Box, capsys) -> None:
+    (box.state / "done" / "dirlink").symlink_to(box.state / "sub")
+    assert box.kit("sync", "push", "--check") == 0
+    assert "skipped: cache 7 files" in capsys.readouterr().out  # done/x.md and the folder link
+
+
+def test_auto_memory_transcripts_get_their_own_skipped_class(box: Box, capsys) -> None:
+    folder = box.projects / (sync.slug(box.root) + "-acme-dev")
+    (folder / "session.jsonl").write_text("x")
+    (folder / "abc").mkdir()
+    (folder / "abc" / "transcript.jsonl").write_text("x")
+    assert box.kit("sync", "push", "--check") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "skipped: transcript 2 files 0.0 MB (session transcripts are not backed up)" in lines

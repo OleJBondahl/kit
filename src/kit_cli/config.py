@@ -16,12 +16,25 @@ if TYPE_CHECKING:
 PROJECT_FILE = ".kit.toml"
 DEFAULT_STATE_DIR = ".kit-state"
 KNOWN_KEYS = ("kit", "state_dir", "gate", "land", "wt", "ci", "decision", "sync", "hook", "map")
+SYNC_KEYS = {  # the one home of the `[sync]` keys: config validation and `kit sync --help` both read it
+    "root": "folder holding the clones (default ~/code); `--root` overrides",
+    "clones": "list of clone folder names under root (required)",
+    "dest": "the backup repo (default: this repo)",
+    "backup_slug": "slug of the root the backup was made on (default: read from the backup's manifest)",
+    "projects": "Claude Code projects folder (default ~/.claude/projects)",
+    "note_days": "state files older than this are skipped, class old (default 60)",
+    "max_bytes": "state files larger than this are skipped, class big (default 0 = no cap)",
+    "bulk": 'extra globs skipped as bulk; a glob with "/" matches the path under the folder',
+    "caches": "extra globs of top-level state folders skipped as cache (default done, publish*, archive*)",
+    "durable": "extra globs of top-level state files kept whatever their age",
+    "keep": "globs of files copied whatever their class",
+}
 TABLE_KEYS = {
     "land": ("pre_gate", "regen", "golden"),
     "wt": ("live", "branch", "proof", "push"),
     "ci": ("gates",),
     "decision": ("dir", "also"),
-    "sync": ("keep",),
+    "sync": tuple(SYNC_KEYS),
     "hook": ("verbs",),
     "map": ("roots",),
 }
