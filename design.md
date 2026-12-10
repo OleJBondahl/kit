@@ -63,11 +63,19 @@ last one. `{log}` in a gate command is substituted.
 
 `kit land run` never returns 75, 77 or 78 itself; it maps them to 7.
 
+`kit land drop [--base B] BATCH RIDER` (default B `origin/main`; run in a clean work worktree) rebuilds BATCH as the new branch
+`BATCH-drop-RIDER` (`/` becomes `-`) without RIDER's --no-ff merge, replaying the later first-parent commits (merges with
+--no-ff, others by cherry-pick), and prints the new branch name. It refuses (1) when BATCH has no --no-ff merge of RIDER, when a
+later commit touches the rider's files, when the new branch exists, or when a replay fails without a conflict (aborted);
+a conflict exits 3 and is left in progress.
+
 ## Keys by verb
 
 - `wt`: `wt.branch` (template, `{area}` and `{name}`), `wt.live` (command, `{branch}`; exit 0 = live, retire refuses), `wt.proof` (command, `{branch}`, prints JSON with `landed_at` and `assembled_at`), `wt.push` (boolean).
   `wt add` pushes nothing by default; `--push` or `wt.push = true` pushes the new branch with upstream. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
   `wt retire --branch REPO BRANCH` deletes BRANCH when it is an ancestor of origin/main (else main); in a repo with `.kit.toml` it first runs `wt.live` (exit 0 refuses) and also deletes a branch whose content is on origin/main (squash-landed) or that `wt.proof` shows landed, else it refuses naming the fix. The remote half takes the same proof. Without `.kit.toml`: ancestor only.
+  `wt retire --dry-run` (NAME or `--branch`) prints the worktree, branch, archive store and remote delete it would act on and changes nothing; every refusal still applies.
+- `land`: `pre_gate`, `regen`, `golden` for `land run`; `land drop` reads none.
 - `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
 - `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
