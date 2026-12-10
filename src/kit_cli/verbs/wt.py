@@ -59,8 +59,10 @@ def _run_add(namespace: argparse.Namespace, ctx: Context) -> int:
         check_name("NAME", name)
         target = create.add_scratch(top, name, namespace.at, state)
     else:
-        push = namespace.push or push
-        target = create.add(top, create.branch_name(template, area, name), name, namespace.base, state, push)
+        branch = create.branch_name(template, area, name)
+        target = create.add(top, branch, name, namespace.base, state)
+        if namespace.push or push:
+            create.push_upstream(target, branch)
     sys.stdout.write(f"path: {target}\n")
     return 0
 
