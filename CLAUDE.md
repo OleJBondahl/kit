@@ -10,4 +10,4 @@ kit is the owner's general session tools as one CLI (`kit <noun> <verb>`), publi
 - Exit codes: one table, in `design.md`. A new code needs a row and a test.
 - Runtime is the standard library only; a new dependency needs the owner's yes.
 - A check you add needs a test that proves it can fail.
-- No GitHub workflow. Release is `just release X.Y.Z` (later).
+- One GitHub workflow, `publish.yml`: a `vX.Y.Z` tag builds and publishes to PyPI by trusted publishing, as the sibling libraries do. No other workflow.
