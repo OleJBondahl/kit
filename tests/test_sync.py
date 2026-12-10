@@ -405,6 +405,28 @@ def test_fscopy_copy_file_never_writes_through_a_link_at_a_destination(tmp_path:
     assert (tmp_path / "dst.txt").read_text() == "backup"
 
 
+def test_fscopy_merge_replaces_a_read_only_file_so_a_second_restore_succeeds(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src"
+    (src / "objects").mkdir(parents=True)
+    (src / "objects" / "pack").write_text("backup")
+    (src / "objects" / "pack").chmod(0o444)
+    single = tmp_path / "single.txt"
+    single.write_text("backup")
+    single.chmod(0o444)
+    dst = tmp_path / "dst"
+    fscopy.copy_tree(src, dst, merge=True)
+    fscopy.copy_file(single, tmp_path / "copied.txt")
+    fscopy.copy_tree(src, dst, merge=True)
+    fscopy.copy_file(single, tmp_path / "copied.txt")
+    got = dst / "objects" / "pack"
+    assert got.read_text() == "backup"
+    assert got.stat().st_mode & 0o777 == 0o444
+    assert (tmp_path / "copied.txt").read_text() == "backup"
+    assert (tmp_path / "copied.txt").stat().st_mode & 0o777 == 0o444
+
+
 def test_fscopy_force_rmtree_removes_read_only_trees(tmp_path: Path) -> None:
     from kit_cli.synclib import fscopy
 

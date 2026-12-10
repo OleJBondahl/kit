@@ -33,21 +33,24 @@ def force_rmtree(path: Path) -> None:
     shutil.rmtree(long_path(path), onexc=clear)
 
 
+def _unlink_place(place: Path) -> None:
+    """Unlink a link or a file at a destination place, so no write follows a link out of the target or fails on a read-only file."""
+    if place.is_symlink() or place.is_file():
+        place.unlink()
+
+
 def _clear_link_places(src: Path, dst: Path) -> None:
-    """Unlink what sits at each destination place a copy would write, so no write follows a link out of `dst`."""
+    """Unlink what sits at each destination place a copy would write."""
     for folder, dirs, files in os.walk(src):
         for name in [*dirs, *files]:
-            origin = Path(folder) / name
-            place = dst / origin.relative_to(src)
-            if place.is_symlink() or (origin.is_symlink() and place.is_file()):
-                place.unlink()
+            _unlink_place(dst / (Path(folder) / name).relative_to(src))
 
 
 def copy_tree(src: Path, dst: Path, *, ignore: Callable[[str, list[str]], set[str]] | None = None, merge: bool = False) -> None:
     """Copy a folder tree; `merge` writes into an existing `dst`.
 
     Links are copied as links: a dangling one (a retired worktree's .venv) must not stop a push. A merge replaces
-    a link or file already at a link's place, so a second restore succeeds.
+    a link or file already at a place, read-only or not, so a second restore succeeds.
     """
     if merge:
         _clear_link_places(src, dst)
@@ -57,6 +60,5 @@ def copy_tree(src: Path, dst: Path, *, ignore: Callable[[str, list[str]], set[st
 def copy_file(src: Path, dst: Path) -> None:
     """Copy one file, creating its folder."""
     long_path(dst.parent).mkdir(parents=True, exist_ok=True)
-    if dst.is_symlink():
-        dst.unlink()
+    _unlink_place(dst)
     shutil.copy2(long_path(src), long_path(dst))
