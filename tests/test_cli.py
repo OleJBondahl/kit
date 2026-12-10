@@ -52,11 +52,12 @@ def test_machine_key_missing_names_file_and_key(tmp_path, repo) -> None:
 def test_every_verb_help_exits_0_and_dash_name_exits_2(capsys) -> None:
     for noun, verbs in cli.registry().items():
         for name in verbs:
+            head = [noun, name] if name else [noun]
             with pytest.raises(SystemExit) as helped:
-                cli.main([noun, name, "--help"])
+                cli.main([*head, "--help"])
             assert helped.value.code == 0
             with pytest.raises(SystemExit) as dashed:
-                cli.main([noun, name, "-x"])
+                cli.main([*head, "-x"])
             assert dashed.value.code == 2
     capsys.readouterr()
 
