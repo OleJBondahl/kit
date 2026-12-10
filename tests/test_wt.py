@@ -585,3 +585,32 @@ def test_dry_run_refuses_what_the_real_run_refuses(clone: Path, tmp_path: Path, 
     assert code == 0
     set_config(clone, '[wt]\nlive = "true"\n')
     assert kit(tmp_path, "retire", "--branch", str(clone), "done", "--dry-run", capsys=capsys)[0] == 1
+
+
+# --- restore-archive --------------------------------------------------------------------------------
+
+
+def test_restore_archive_brings_back_a_retired_branch_at_its_sha(clone: Path, tmp_path: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    sha = sh(target, "git", "rev-parse", "HEAD").strip()
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "branch", "--list", "box-fix").strip() == ""
+    code, out, _ = kit(tmp_path, "restore-archive", str(clone), "box-fix", capsys=capsys)
+    assert (code, sha in out, sh(clone, "git", "rev-parse", "box-fix").strip()) == (0, True, sha)
+
+
+def test_restore_archive_takes_the_dated_archive_and_refuses_the_rest(clone: Path, tmp_path: Path, capsys) -> None:
+    made(clone, "box-fix", capsys)
+    assert kit(clone, "retire", "box-fix", capsys=capsys)[0] == 0
+    assert kit(tmp_path, "restore-archive", str(clone), "box-fix", "20000101", capsys=capsys)[0] == 1
+    assert kit(tmp_path, "restore-archive", str(clone), "nope", capsys=capsys)[0] == 1
+    assert kit(tmp_path, "restore-archive", str(clone), "box-fix", "today", capsys=capsys)[0] == USAGE
+    day = sh(clone / ".kit-state" / "archive.git", "git", "for-each-ref", "--format=%(refname)").split("/")[2]
+    assert kit(tmp_path, "restore-archive", str(clone), "box-fix", day, capsys=capsys)[0] == 0
+    code, _, err = kit(tmp_path, "restore-archive", str(clone), "box-fix", capsys=capsys)
+    assert (code, "already exists" in err) == (1, True)
+
+
+def test_restore_archive_refuses_a_dash_name_and_a_repo_without_a_config(clone: Path, repo: Path, tmp_path: Path, capsys) -> None:
+    assert kit(tmp_path, "restore-archive", "--", str(clone), "-x", capsys=capsys)[0] == USAGE
+    assert kit(tmp_path, "restore-archive", str(repo), "x", capsys=capsys)[0] == USAGE

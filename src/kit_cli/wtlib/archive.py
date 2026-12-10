@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from kit_cli.errors import KitError
+from kit_cli.errors import USAGE, KitError
 from kit_cli.gitrun import git
 from kit_cli.wtlib.guards import has_ref
 
@@ -47,6 +48,21 @@ def archive_branch(repo: Path, name: str, archive: Path, day: str | None = None)
     if not found:
         raise KitError(f"archive of {name} failed (no local or origin ref of {name}); nothing deleted")
     return [archive_commit(repo, git("rev-parse", "--verify", ref, cwd=repo).strip(), f"{name}{suffix}", archive, day) for ref, suffix in found]
+
+
+def restore_branch(repo: Path, branch: str, archive: Path, date: str | None = None) -> str:
+    """Fetch the newest archived tip of BRANCH (of DATE, `YYYYMMDD`) into a new local branch of REPO; returns its sha."""
+    if date is not None and re.fullmatch(r"\d{8}", date) is None:
+        raise KitError(f"DATE must be YYYYMMDD (got {date!r})", USAGE)
+    pattern = re.compile(rf"refs/archive/{date or r'\d{8}'}/{re.escape(branch)}(\.\d{{6}})?")
+    refs = git("for-each-ref", "--format=%(refname)", "refs/archive", cwd=archive).split() if archive.is_dir() else []
+    found = sorted(ref for ref in refs if pattern.fullmatch(ref))
+    if not found:
+        raise KitError(f"no archive of {branch}{f' on {date}' if date else ''} in {archive}")
+    if has_ref(repo, f"refs/heads/{branch}"):
+        raise KitError(f"branch {branch} already exists in {repo}; nothing restored")
+    git("fetch", "-q", str(archive), f"{found[-1]}:refs/heads/{branch}", cwd=repo)
+    return git("rev-parse", f"refs/heads/{branch}", cwd=repo).strip()
 
 
 def archive_state(worktree: Path, primary: Path, state: str) -> tuple[Path, int]:

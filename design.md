@@ -75,6 +75,7 @@ a conflict exits 3 and is left in progress.
   `wt add` pushes nothing by default; `--push` or `wt.push = true` pushes the new branch with upstream. `wt retire` writes `<state>/done/NAME`, `<state>/archive.git`, `<state>/archive/<day>/NAME.diff`; a remote branch is deleted only with `--remote`.
   `wt retire --branch REPO BRANCH` deletes BRANCH when it is an ancestor of origin/main (else main); in a repo with `.kit.toml` it first runs `wt.live` (exit 0 refuses) and also deletes a branch whose content is on origin/main (squash-landed) or that `wt.proof` shows landed, else it refuses naming the fix. The remote half takes the same proof. Without `.kit.toml`: ancestor only.
   `wt retire --dry-run` (NAME or `--branch`) prints the worktree, branch, archive store and remote delete it would act on and changes nothing; every refusal still applies.
+  `wt restore-archive REPO BRANCH [DATE]` fetches the newest tip of BRANCH (or of DATE, `YYYYMMDD`) from `<state>/archive.git` into a new local branch BRANCH; it refuses (exit 1) when BRANCH exists or no archive is found.
 - `land`: `pre_gate`, `regen`, `golden` for `land run`; `land drop` reads none.
 - `decision`: `dir` (default `docs/decisions`), `also` (sibling repo paths). `ci`: `gates` (names for per-gate status, default empty).
 - `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping.

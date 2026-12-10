@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from kit_cli.cli import Verb, refuse_dash
 from kit_cli.config import Project, load_project, toplevel
 from kit_cli.errors import USAGE, KitError
-from kit_cli.wtlib import create, gitverbs, retire
+from kit_cli.wtlib import archive, create, gitverbs, retire
 from kit_cli.wtlib.guards import check_name, primary_of, state_name
 
 if TYPE_CHECKING:
@@ -141,9 +141,26 @@ def _run_restore(namespace: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+def _setup_restore_archive(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("repo", metavar="REPO", help="a path inside the repo whose `<state>/archive.git` holds the archive")
+    parser.add_argument("branch", metavar="BRANCH")
+    parser.add_argument("date", nargs="?", metavar="DATE", help="YYYYMMDD of the archive; default the most recent")
+
+
+def _run_restore_archive(namespace: argparse.Namespace, ctx: Context) -> int:
+    refuse_dash(namespace.repo, namespace.branch, *([namespace.date] if namespace.date else []))
+    top, project = _project_at(ctx, namespace.repo)
+    primary = primary_of(top)
+    store = primary / state_name(project.root, project.state_dir) / "archive.git"
+    sha = archive.restore_branch(primary, namespace.branch, store, namespace.date)
+    sys.stdout.write(f"restored {namespace.branch} at {sha} from {store}\n")
+    return 0
+
+
 VERBS: dict[str, Verb] = {
     "add": Verb("a worktree on its own branch beside the repo, or a scratch one at REV", _setup_add, _run_add),
     "retire": Verb("archive, then remove a worktree and its branch; or delete one merged branch", _setup_retire, _run_retire),
+    "restore-archive": Verb("restore an archived branch tip (written by retire) as a local branch", _setup_restore_archive, _run_restore_archive),
     "take": Verb("take PATHs from REF into this work worktree", _setup_take, _run_take),
     "sync": Verb("fetch and merge origin/main into this work worktree", _setup_sync, _run_sync),
     "pick": Verb("cherry-pick REVs in this work worktree", _setup_pick, _run_pick),
