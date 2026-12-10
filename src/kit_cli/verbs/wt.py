@@ -74,6 +74,9 @@ def _setup_retire(parser: argparse.ArgumentParser) -> None:
         "--discard", action="store_true", help="remove a dirty worktree too, after its diff is written (the live and landed checks stay)"
     )
     parser.add_argument("--remote", action="store_true", help="also delete origin/BRANCH, only when origin/main contains it")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="print what would be removed and archived, change nothing; every refusal still applies"
+    )
 
 
 def _run_retire(namespace: argparse.Namespace, ctx: Context) -> int:
@@ -84,13 +87,13 @@ def _run_retire(namespace: argparse.Namespace, ctx: Context) -> int:
         top = toplevel(ctx.cwd / namespace.words[0])
         if top is None:
             raise KitError(f"{namespace.words[0]} is not inside a git repository", USAGE)
-        sys.stdout.write(retire.retire_branch(primary_of(top), namespace.words[1], remote=namespace.remote) + "\n")
+        sys.stdout.write(retire.retire_branch(primary_of(top), namespace.words[1], remote=namespace.remote, dry_run=namespace.dry_run) + "\n")
         return 0
     if len(namespace.words) != 1:
         raise KitError("usage: kit wt retire NAME [--discard] [--remote]", USAGE)
     _top, project = _project_at(ctx, None)
-    line = retire.retire(ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote)
-    sys.stdout.write(f"retired {namespace.words[0]}: {line}\n")
+    line = retire.retire(ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote, dry_run=namespace.dry_run)
+    sys.stdout.write(f"{'would retire' if namespace.dry_run else 'retired'} {namespace.words[0]}: {line}\n")
     return 0
 
 

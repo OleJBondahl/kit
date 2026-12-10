@@ -542,3 +542,46 @@ def test_retire_branch_remote_accepts_content_landed_and_refuses_otherwise(clone
     assert kit(tmp_path, "retire", "--branch", str(clone), "ahead", "--remote", capsys=capsys)[0] == 1
     assert kit(tmp_path, "retire", "--branch", str(clone), "sq", "--remote", capsys=capsys)[0] == 0
     assert sh(clone, "git", "ls-remote", "--heads", "origin", "sq").strip() == ""
+
+
+# --- retire --dry-run -------------------------------------------------------------------------------
+
+
+def snapshot(clone: Path) -> tuple[str, ...]:
+    state = sorted(str(p.relative_to(clone)) for p in (clone / ".kit-state").rglob("*"))
+    return (
+        sh(clone, "git", "status", "--porcelain"),
+        sh(clone, "git", "worktree", "list"),
+        sh(clone, "git", "for-each-ref"),
+        "\n".join(state),
+        "\n".join(sorted(p.name for p in clone.parent.iterdir())),
+    )
+
+
+def test_dry_run_changes_nothing_and_names_what_it_would_do(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    before = snapshot(clone)
+    code, out, _ = kit(clone, "retire", "box-fix", "--dry-run", capsys=capsys)
+    assert (code, "box-fix" in out, "archive.git" in out, str(target) in out) == (0, True, True, True)
+    assert snapshot(clone) == before
+    assert target.is_dir()
+
+
+def test_dry_run_of_the_branch_form_changes_nothing(clone: Path, tmp_path: Path, capsys) -> None:
+    sh(clone, "git", "branch", "done")
+    before = snapshot(clone)
+    code, out, _ = kit(tmp_path, "retire", "--branch", str(clone), "done", "--remote", "--dry-run", capsys=capsys)
+    assert (code, "done" in out, "archive.git" in out) == (0, True, True)
+    assert snapshot(clone) == before
+
+
+def test_dry_run_refuses_what_the_real_run_refuses(clone: Path, tmp_path: Path, capsys) -> None:
+    made(clone, "box-fix", capsys)
+    set_config(clone, '[wt]\nlive = "test {branch} = box-fix"\n')
+    code, _, err = kit(clone, "retire", "box-fix", "--dry-run", capsys=capsys)
+    assert (code, "live work" in err) == (1, True)
+    sh(clone, "git", "branch", "done")
+    code, _, err = kit(tmp_path, "retire", "--branch", str(clone), "done", "--dry-run", capsys=capsys)
+    assert code == 0
+    set_config(clone, '[wt]\nlive = "true"\n')
+    assert kit(tmp_path, "retire", "--branch", str(clone), "done", "--dry-run", capsys=capsys)[0] == 1

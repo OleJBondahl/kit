@@ -71,8 +71,19 @@ def _clear_left_behind(primary: Path, target: Path, state: str) -> str:
     return f"archived {count} files to {done}"
 
 
-def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: bool) -> str:
-    """Archive and remove worktree NAME (or a folder git no longer lists); returns the archive line; refuses before removing anything."""
+def _plan(target: Path, branch: str, store: Path, *, remote: bool) -> str:
+    """What a retire of TARGET would remove and archive, one line each."""
+    lines = [f"remove worktree {target}", f"archive {branch or 'the detached HEAD'} in {store}"]
+    if branch:
+        lines.append(f"delete branch {branch}" + (f" and origin/{branch}" if remote else ""))
+    return "would do:\n  " + "\n  ".join(lines)
+
+
+def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: bool, dry_run: bool = False) -> str:  # noqa: PLR0913 -- three independent flags of one verb
+    """Archive and remove worktree NAME (or a folder git no longer lists); returns the archive line; refuses before removing anything.
+
+    DRY_RUN runs every check, changes nothing and returns what it would do.
+    """
     check_name("NAME", name)
     primary = primary_of(cwd)
     target = worktree_parent(primary) / name
@@ -80,15 +91,18 @@ def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: boo
     if not target.is_dir():
         raise KitError(f"{target} is not a worktree folder")
     if not is_listed(primary, target):
-        return _clear_left_behind(primary, target, state)
+        return f"would archive {state} files and delete {target}" if dry_run else _clear_left_behind(primary, target, state)
     safe_to_remove(target, project, discard=discard)
     branch = current_branch(target)
     if branch:
         _refuse_main_and_tags(primary, branch)
         _check_remote(primary, branch, project, remote=remote)
+    store = primary / state / "archive.git"
+    if dry_run:
+        return _plan(target, branch, store, remote=remote and has_ref(primary, f"refs/remotes/origin/{branch}"))
     if discard:
         write_discard(primary, target, state)
-    store, day = primary / state / "archive.git", datetime.now().strftime("%Y%m%d")  # noqa: DTZ005 -- local stamp names an archive ref
+    day = datetime.now().strftime("%Y%m%d")  # noqa: DTZ005 -- local stamp names an archive ref
     if branch:
         archive_branch(primary, branch, store, day)
     else:
@@ -100,10 +114,20 @@ def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: boo
     return f"archived {count} files to {done}"
 
 
-def retire_branch(repo: Path, branch: str, *, remote: bool) -> str:
+def _plan_branch(repo: Path, project: Project | None, branch: str, *, local: bool, remote: bool) -> str:
+    """What `retire_branch` would do: the archive store (or its absence) and the deletions."""
+    steps = [f"delete {branch}"] if local else []
+    if remote and has_ref(repo, f"refs/remotes/origin/{branch}"):
+        steps.append(f"delete origin/{branch}")
+    store = f"archive in {state_name(repo, project.state_dir)}/archive.git" if project and local else "no archive (no .kit.toml in the repo)"
+    return f"{', '.join(steps)}; {store}"
+
+
+def retire_branch(repo: Path, branch: str, *, remote: bool, dry_run: bool = False) -> str:
     """Delete BRANCH of REPO: only when contained in origin/main (else main) and on no worktree; remote only with REMOTE and contained.
 
     With a `.kit.toml` the `wt.live` check runs first and content-landed work (or a `wt.proof`) counts as contained.
+    DRY_RUN runs every check, changes nothing and returns what it would do.
     """
     _refuse_main_and_tags(repo, branch)
     project = load_project(repo) if (repo / PROJECT_FILE).is_file() else None
@@ -121,6 +145,8 @@ def retire_branch(repo: Path, branch: str, *, remote: bool) -> str:
         )
     _check_remote(repo, branch, project, remote=remote)
     note = "no archive (no .kit.toml in the repo)"
+    if dry_run:
+        return f"would retire {branch}: {_plan_branch(repo, project, branch, local=local, remote=remote)}"
     if project and local:
         state = state_name(repo, project.state_dir)
         archive_branch(repo, branch, repo / state / "archive.git")
