@@ -12,19 +12,7 @@ file; `--dry-run` writes nothing and prints each action. A `sync.keep` glob copi
 class (a folder skipped as a whole is not searched). Claude Code slugs a path by replacing every
 non-alphanumeric character with `-`; restore re-slugs each auto-memory folder for the target root.
 
-Keys (machine file `~/.config/kit/config.toml` table `[sync]`; the `.kit.toml` `[sync]` table overrides a scalar
-and adds to a list):
-  root         folder holding the clones (default ~/code); `--root` overrides
-  clones       list of clone folder names under root (required)
-  dest         the backup repo (default: this repo)
-  backup_slug  slug of the root on the machine the backup was made on (default: the slug of root)
-  projects     Claude Code projects folder (default ~/.claude/projects)
-  note_days    state files older than this are skipped, class old (default 60)
-  max_bytes    state files larger than this are skipped, class big (default 0 = no cap)
-  bulk         extra globs skipped as bulk; a glob with "/" matches the path under the folder
-  caches       extra globs of top-level state folders skipped as cache (default done, publish*, archive*)
-  durable      extra globs of top-level state files kept whatever their age
-  keep         globs of files copied whatever their class
+Keys live in the machine file `~/.config/kit/config.toml` table `[sync]`; the `.kit.toml` `[sync]` table overrides a scalar and adds to a list.
 """
 
 from __future__ import annotations
@@ -37,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from kit_cli.cli import Verb, refuse_dash
-from kit_cli.config import DEFAULT_STATE_DIR, PROJECT_FILE, load_project
+from kit_cli.config import DEFAULT_STATE_DIR, PROJECT_FILE, SYNC_KEYS, load_project
 from kit_cli.errors import USAGE, KitError
 from kit_cli.gitrun import run
 from kit_cli.synclib.fscopy import copy_file, copy_tree, force_rmtree, long_path
@@ -247,7 +235,7 @@ def restore(cfg: Settings, *, dry_run: bool, check: bool) -> None:
 
 def _setup(parser: argparse.ArgumentParser) -> None:
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
-    parser.epilog = __doc__
+    parser.epilog = __doc__ + "\nKeys:\n" + "\n".join(f"  {key:12} {text}" for key, text in SYNC_KEYS.items())
     parser.add_argument("--root", help="folder holding the clones (default: `sync.root` of the config, else ~/code)")
     parser.add_argument("--dry-run", action="store_true", help="print each action, write nothing")
     parser.add_argument("--check", action="store_true", help="write nothing; list every skipped file by class")

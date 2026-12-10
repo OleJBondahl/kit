@@ -11,7 +11,7 @@ from typing import NamedTuple
 import pytest
 
 from kit_cli import cli
-from kit_cli.config import Context
+from kit_cli.config import SYNC_KEYS, Context
 from kit_cli.verbs import sync
 
 BACKUP_SLUG = "C--Users-someone-Work"
@@ -283,6 +283,23 @@ def test_help_documents_the_config_keys(capsys) -> None:
     out = capsys.readouterr().out
     assert "backup_slug" in out
     assert "--check" in out
+
+
+def test_every_documented_sync_key_is_accepted_and_an_unknown_one_refused(box: Box, capsys) -> None:
+    assert {"clones", "dest", "backup_slug", "root", "projects", "note_days", "max_bytes", "bulk", "caches", "durable", "keep"} == set(SYNC_KEYS)
+    for key in SYNC_KEYS:
+        (box.repo / ".kit.toml").write_text(f"[sync]\n{key} = 1\n")
+        Context(cwd=box.repo, env=box.env).project()  # raises KitError on a refused key
+    (box.repo / ".kit.toml").write_text("[sync]\nbogus = 1\n")
+    assert box.kit("sync", "push", "--check") == 2
+    assert "bogus" in capsys.readouterr().err
+
+
+def test_help_lists_exactly_the_documented_keys(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["sync", "push", "--help"])
+    out = capsys.readouterr().out
+    assert all(f"  {key} " in out for key in SYNC_KEYS)
 
 
 def test_slug_and_reprefix() -> None:
