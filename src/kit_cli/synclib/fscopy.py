@@ -34,12 +34,13 @@ def force_rmtree(path: Path) -> None:
 
 
 def _clear_link_places(src: Path, dst: Path) -> None:
+    """Unlink what sits at each destination place a copy would write, so no write follows a link out of `dst`."""
     for folder, dirs, files in os.walk(src):
         for name in [*dirs, *files]:
-            if (Path(folder) / name).is_symlink():
-                place = dst / Path(folder).relative_to(src) / name
-                if place.is_symlink() or place.is_file():
-                    place.unlink()
+            origin = Path(folder) / name
+            place = dst / origin.relative_to(src)
+            if place.is_symlink() or (origin.is_symlink() and place.is_file()):
+                place.unlink()
 
 
 def copy_tree(src: Path, dst: Path, *, ignore: Callable[[str, list[str]], set[str]] | None = None, merge: bool = False) -> None:
@@ -56,4 +57,6 @@ def copy_tree(src: Path, dst: Path, *, ignore: Callable[[str, list[str]], set[st
 def copy_file(src: Path, dst: Path) -> None:
     """Copy one file, creating its folder."""
     long_path(dst.parent).mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink():
+        dst.unlink()
     shutil.copy2(long_path(src), long_path(dst))

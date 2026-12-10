@@ -372,6 +372,37 @@ def test_fscopy_copy_file_creates_folders_and_tree_copies_links(tmp_path: Path) 
     assert (tmp_path / "n" / "m" / "f.txt").read_text() == "x"
 
 
+def test_fscopy_merge_never_writes_through_a_link_at_a_destination(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "file.txt").write_text("backup")
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep")
+    (dst / "file.txt").symlink_to(outside)
+    fscopy.copy_tree(src, dst, merge=True)
+    assert outside.read_text() == "keep"
+    assert (dst / "file.txt").is_file() and not (dst / "file.txt").is_symlink()
+    assert (dst / "file.txt").read_text() == "backup"
+
+
+def test_fscopy_copy_file_never_writes_through_a_link_at_a_destination(tmp_path: Path) -> None:
+    from kit_cli.synclib import fscopy
+
+    src = tmp_path / "src.txt"
+    src.write_text("backup")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep")
+    (tmp_path / "dst.txt").symlink_to(outside)
+    fscopy.copy_file(src, tmp_path / "dst.txt")
+    assert outside.read_text() == "keep"
+    assert (tmp_path / "dst.txt").is_file() and not (tmp_path / "dst.txt").is_symlink()
+    assert (tmp_path / "dst.txt").read_text() == "backup"
+
+
 def test_fscopy_force_rmtree_removes_read_only_trees(tmp_path: Path) -> None:
     from kit_cli.synclib import fscopy
 
