@@ -1,7 +1,7 @@
 """`kit sync push|restore [--root DIR] [--dry-run] [--check]`: mirror each clone's local-only session files into a backup repo, or back.
 
 Off unless `.kit.toml` has `sync = true` or a `[sync]` table (exit 2 naming the key). `push` copies, per clone:
-the state folder (`state_dir` of that clone's own `.kit.toml`, else `.kit-state`), `.claude/agent-memory-local`,
+the state folder (`state_dir` of that clone's own `.kit.toml`, which every clone must have), `.claude/agent-memory-local`,
 `.claude/settings.local.json`, and each clone's
 Claude Code auto-memory folder; it then commits in the backup repo and pushes `origin HEAD`. It replaces the
 backup copy whole, so a file deleted or aged out at home is deleted there too (a source folder absent on this
@@ -120,9 +120,9 @@ def settings(ctx: Context, root_arg: str | None) -> Settings:
 
 
 def clone_state_name(clone: Path) -> str:
-    """The clone's own `state_dir`, or the default when it has no `.kit.toml`."""
+    """The `state_dir` of the clone's own `.kit.toml`; a clone without one is refused by name."""
     if not (clone / PROJECT_FILE).is_file():
-        return DEFAULT_STATE_DIR
+        raise KitError(f"clone {clone.name} has no {PROJECT_FILE} at {clone}: add {PROJECT_FILE} with state_dir", USAGE)
     return str(load_project(clone).get("state_dir", DEFAULT_STATE_DIR))
 
 
