@@ -60,7 +60,7 @@ class Fake:
 
 @pytest.fixture
 def pinned(repo, monkeypatch):
-    (repo / ".kit.toml").write_text('kit = "0.1.1"\n')
+    (repo / ".kit.toml").write_text('kit = "0.1.0"\n')
     fake = Fake()
     monkeypatch.setattr(pin_exec, "runner", fake)
     monkeypatch.setattr(pin_exec, "__version__", "0.2.0")
