@@ -1,7 +1,8 @@
 # kit
 
 General session tools for git repositories, as one CLI: worktrees, ref queries, waiting on logs, process control,
-state and scratch housekeeping, decision numbering, gate logs, workspace mirroring, landing, export and a deny-hook.
+state and scratch housekeeping, decision numbering, gate logs, workspace mirroring, landing, export, a deny-hook and
+web fetching ([guideline](docs/web-fetching.md)).
 
 ```
 kit wt add box-fix

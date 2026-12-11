@@ -36,6 +36,7 @@ A repo without `.kit.toml` gets exit 2 naming the file from every verb that need
 | 2 | usage error, missing config or an unknown key, a NAME starting with "-" |
 | 3 | `wt sync` / `wt pick` stopped on a conflict (the files are listed) |
 | 7, 8, 11, 12 | `land run`: see the land table below |
+| 20, 21, 22 | `web`: the site refused or sent something else; not found; unreachable or failed |
 | 75, 77, 78 | a check did not run (not red); a caller reruns once on 75 or 77 |
 
 
@@ -84,3 +85,12 @@ a conflict exits 3 and is left in progress.
 - `map`: `roots` (default `["src"]`).
 - Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
 - `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from git+https://github.com/OleJBondahl/kit@vPIN kit` (the public tag; `pin_exec.PIN_SOURCE` is the one place to switch to PyPI) (guard `KIT_PINNED=1`; not for run-anywhere verbs and never for `pin set`).
+
+## Web
+
+`kit web get URL FILE`, `kit web render URL FILE [--click TEXT] [--wait S]`, `kit web part NUMBER` (JSON). They run anywhere,
+without `.kit.toml`. The caller chooses FILE; kit keeps no store and no index. A saved file gets `FILE.source.json` (address,
+date, method, sha256), and an existing FILE is kept unless `--force`. A block page or a non-PDF under a `.pdf` name is never
+saved (exit 20). `get` names itself in its User-Agent and nothing in kit hides automation. `render` runs a pinned Playwright
+through `uvx` in a visible window with its own profile beside the machine config, so kit gains no dependency. API keys come from
+the machine config, `[web] mouser_key`, `digikey_id`, `digikey_secret`, and are never printed. See `docs/web-fetching.md`.

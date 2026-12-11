@@ -1,0 +1,134 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from kit_cli import cli
+from kit_cli.config import Context
+from kit_cli.errors import USAGE, KitError
+from kit_cli.verbs import web
+from kit_cli.weblib import fetch, parts
+
+PAGES = {
+    "/doc.pdf": (200, b"%PDF-1.7 data"),
+    "/page": (200, b"<title>Fine</title>hello"),
+    "/denied": (403, b"no"),
+    "/check": (200, b"<title>Just a moment...</title>"),
+    "/gone": (404, b""),
+    "/broken": (500, b""),
+}
+
+
+class Site(BaseHTTPRequestHandler):
+    def do_GET(self):
+        status, body = PAGES.get(self.path, (404, b""))
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):  # noqa: A002 -- the base class's name
+        pass
+
+
+@pytest.fixture
+def site():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def run(tmp_path, *args):
+    return cli.main(["web", *args], Context(cwd=tmp_path, env={"XDG_CONFIG_HOME": str(tmp_path / "cfg")}))
+
+
+def test_get_saves_the_file_and_its_source(site, tmp_path):
+    assert run(tmp_path, "get", f"{site}/doc.pdf", "sub/a.pdf") == 0
+    assert (tmp_path / "sub/a.pdf").read_bytes() == b"%PDF-1.7 data"
+    assert json.loads((tmp_path / "sub/a.pdf.source.json").read_text())["url"] == f"{site}/doc.pdf"
+    assert run(tmp_path, "get", f"{site}/doc.pdf", "sub/a.pdf") == 1  # already there
+    assert run(tmp_path, "get", f"{site}/doc.pdf", "sub/a.pdf", "--force") == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "code"),
+    [("/denied", "a.html", 20), ("/check", "a.html", 20), ("/page", "a.pdf", 20), ("/gone", "a.html", 21), ("/broken", "a.html", 22)],
+)
+def test_get_never_saves_the_wrong_thing(site, tmp_path, path, name, code):
+    assert run(tmp_path, "get", site + path, name) == code
+    assert not (tmp_path / name).exists()
+
+
+def test_get_refuses_other_schemes_and_dead_hosts(tmp_path):
+    assert run(tmp_path, "get", "file:///x", "a") == USAGE
+    assert run(tmp_path, "get", "http://127.0.0.1:1/", "a") == fetch.UNREACHABLE
+
+
+def fake_browser(monkeypatch, body=b"text", code=0, stderr="", title="Fine"):
+    def run_(argv):
+        if code == 0:
+            from pathlib import Path
+
+            Path(argv[6]).write_bytes(body)
+        return code, f"200\thttp://x/final\t{title}\n", stderr
+
+    monkeypatch.setattr(web, "run_browser", run_)
+
+
+def test_render_saves_what_the_browser_read(monkeypatch, tmp_path):
+    fake_browser(monkeypatch)
+    assert run(tmp_path, "render", "http://x/", "a.txt", "--click", "Load more") == 0
+    assert (tmp_path / "a.txt").read_bytes() == b"text"
+
+
+def test_render_refuses_a_block_page_and_names_the_install(monkeypatch, tmp_path, capsys):
+    fake_browser(monkeypatch, title="Access Denied")
+    assert run(tmp_path, "render", "http://x/", "a.txt") == fetch.BLOCKED
+    fake_browser(monkeypatch, code=1, stderr="run: playwright install")
+    assert run(tmp_path, "render", "http://x/", "a.txt") == 1
+    assert "install chromium" in capsys.readouterr().err
+    fake_browser(monkeypatch, code=1, stderr="boom")
+    assert run(tmp_path, "render", "http://x/", "a.txt") == fetch.UNREACHABLE
+    assert not (tmp_path / "a.txt").exists()
+
+
+def replies(monkeypatch, answers):
+    monkeypatch.setattr(fetch, "send", lambda url, *_: fetch.Reply(*answers(url)))
+
+
+def answer(url):
+    if "mouser" in url:
+        body = {"SearchResults": {"Parts": [{"Manufacturer": "Acme", "ProductAttributes": [{"AttributeName": "A", "AttributeValue": "1"}]}]}}
+    elif "oauth2" in url:
+        body = {"access_token": "t"}
+    else:
+        body = {"Products": [{"Manufacturer": {"Name": "Acme"}, "Parameters": [{"ParameterText": "B", "ValueText": "2"}]}]}
+    return 200, url, "application/json", json.dumps(body).encode()
+
+
+KEYS = {"mouser_key": "k", "digikey_id": "i", "digikey_secret": "s"}
+
+
+def test_part_asks_both_sources(monkeypatch, tmp_path, capsys):
+    replies(monkeypatch, answer)
+    (tmp_path / "cfg/kit").mkdir(parents=True)
+    (tmp_path / "cfg/kit/config.toml").write_text('[web]\nmouser_key="k"\ndigikey_id="i"\ndigikey_secret="s"\n')
+    assert run(tmp_path, "part", "X1") == 0
+    assert [p["source"] for p in json.loads(capsys.readouterr().out)] == ["mouser", "digikey"]
+
+
+def test_part_without_keys_nothing_found_and_a_refused_key(monkeypatch, tmp_path):
+    assert run(tmp_path, "part", "X1") == USAGE
+    replies(monkeypatch, lambda url: (200, url, "application/json", b'{"SearchResults": null}'))
+    with pytest.raises(KitError) as none:
+        parts.search("X1", {"mouser_key": "k"})
+    assert none.value.code == fetch.NOT_FOUND
+    replies(monkeypatch, lambda url: (401, url, "text/plain", b""))
+    with pytest.raises(KitError) as refused:
+        parts.search("X1", KEYS)
+    assert refused.value.code == fetch.BLOCKED
+    assert "apiKey" not in str(refused.value)
+    replies(monkeypatch, lambda url: (200, url, "application/json", b'{"Errors": [{"Message": "bad key"}]}'))
+    with pytest.raises(KitError):
+        parts.search("X1", {"mouser_key": "k"})
