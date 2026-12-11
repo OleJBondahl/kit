@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.2.0
+
+- `kit web get|render|part`: fetch files, JavaScript pages and distributor part data; guideline in `docs/web-fetching.md`. New exit codes 20, 21, 22.
+
 ## 0.1.2
 
 - 0.1.1: do not use: `sync restore --root` could write into the live memory folders; upgrade to 0.1.2.

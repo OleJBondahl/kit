@@ -27,7 +27,7 @@ def make_repo(path: Path, *, kit_toml: bool = True) -> Path:
     subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
     (path / "a.txt").write_text("a\n")
     if kit_toml:
-        (path / ".kit.toml").write_text('kit = "0.1.2"\n')
+        (path / ".kit.toml").write_text('kit = "0.2.0"\n')
     git(path, "add", "-A")
     git(path, *COMMIT, "c")
     return path

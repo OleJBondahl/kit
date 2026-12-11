@@ -183,7 +183,7 @@ def site_project(tmp_path):
     repo = tmp_path / "proj"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
-    (repo / ".kit.toml").write_text('kit = "0.1.2"\n')
+    (repo / ".kit.toml").write_text('kit = "0.2.0"\n')
     (repo / ".kit-state" / "tools").mkdir(parents=True)
     tool = repo / ".kit-state" / "tools" / "gitleaks"
     tool.write_text("#!/bin/sh\n")
@@ -211,7 +211,7 @@ def test_site_examples_on_a_config_with_no_site_is_a_usage_error_before_any_expo
     repo = tmp_path / "proj"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
-    (repo / ".kit.toml").write_text('kit = "0.1.2"\n')
+    (repo / ".kit.toml").write_text('kit = "0.2.0"\n')
     (repo / "public.toml").write_text('[public]\nname = "x"\nremote = "r"\ntitle = "T"\n')
     argv = ["export", "publish", str(repo), "1.2.3", "--dry-run", "--site-examples", str(tmp_path)]
     assert cli.main(argv, ctx=Context(cwd=tmp_path, env={})) == 2
@@ -226,7 +226,7 @@ def test_the_site_verb_refuses_a_config_without_site_a_dash_name_and_a_missing_k
     ctx = Context(cwd=tmp_path, env={})
     assert cli.main(["export", "site", str(repo), "1.2.3"], ctx=ctx) == 2
     assert ".kit.toml" in capsys.readouterr().err
-    (repo / ".kit.toml").write_text('kit = "0.1.2"\n')
+    (repo / ".kit.toml").write_text('kit = "0.2.0"\n')
     (repo / "public.toml").write_text('[public]\nname = "x"\nremote = "r"\ntitle = "T"\n')
     assert cli.main(["export", "site", str(repo), "1.2.3"], ctx=ctx) == 2
     assert "no [site]" in capsys.readouterr().err

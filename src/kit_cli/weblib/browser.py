@@ -6,7 +6,7 @@ A visible window with its own profile. It does not hide that it is automated; a 
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright  # ty: ignore -- uvx provides it
+from playwright.sync_api import sync_playwright  # ty: ignore[import-not-found] -- uvx provides it
 
 MAX_CLICKS = 100
 

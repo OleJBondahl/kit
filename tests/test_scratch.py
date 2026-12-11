@@ -28,7 +28,7 @@ class Layout:
         (self.state / "BOARD.toml").write_text("tracked\n")
         (self.state / "keepdir").mkdir()
         (self.state / "keepdir" / "t.txt").write_text("tracked too\n")
-        (self.repo / ".kit.toml").write_text('kit = "0.1.2"\n')
+        (self.repo / ".kit.toml").write_text('kit = "0.2.0"\n')
         git("add", "-f", ".kit-state", ".kit.toml", cwd=self.repo)
         git("commit", "-qm", "state", cwd=self.repo)
         self.pad = base / "claude" / "s" / "t" / "scratchpad"
@@ -280,7 +280,7 @@ def test_verb_refuses_a_path_outside_the_roots_with_exit_1(lay: Layout, capsys):
 
 
 def test_verb_follows_the_state_dir_of_kit_toml(lay: Layout, capsys):
-    (lay.repo / ".kit.toml").write_text('kit = "0.1.2"\nstate_dir = "st"\n')
+    (lay.repo / ".kit.toml").write_text('kit = "0.2.0"\nstate_dir = "st"\n')
     (lay.repo / "st" / "done").mkdir(parents=True)
     (lay.repo / "st" / "done" / "old.txt").write_text("x\n")
     assert _main(lay.repo, str(lay.repo / "st" / "done" / "old.txt")) == 0
