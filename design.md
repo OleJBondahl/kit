@@ -105,4 +105,4 @@ commit, commits ahead of origin/main), the last 20 commits of origin/main, and t
 exists. `[dash] panels` adds shell commands. A panel reruns when its last result is older than its interval; panels run one
 after another, each under a 60 s timeout. A failing or timed-out panel (code 124) shows its exit code and stderr tail. Output that
 is a JSON list of objects renders as a table, anything else as preformatted text; all output is HTML-escaped. The page refreshes
-itself with a meta tag at the same interval.
+itself with a meta tag at the same interval. Panel titles must be unique. Only `/` is served (other paths get 404) and only for a `localhost` or `127.0.0.1` Host header (else 403).

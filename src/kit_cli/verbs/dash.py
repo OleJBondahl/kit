@@ -110,13 +110,15 @@ def worktrees(root: Path) -> tuple[int, str, str]:
 def state_log(path: Path) -> tuple[int, str, str]:
     """The first LOG_LINES lines under HEADING in the state file at PATH."""
     lines = path.read_text(encoding="utf-8").splitlines()
-    start = lines.index(HEADING) + 1 if HEADING in lines else len(lines)
+    if HEADING not in lines:
+        return 0, f"{path.name} has no {HEADING!r} heading", ""
     body = []
-    for line in lines[start:]:
+    for line in lines[lines.index(HEADING) + 1 :]:
         if line.startswith("## "):
             break
         body.append(line)
-    return 0, "\n".join(body[:LOG_LINES]), ""
+    text = "\n".join(body[:LOG_LINES])
+    return 0, text if text.strip() else f"{path.name}: the {HEADING!r} section is empty", ""
 
 
 def builtin_panels(root: Path, state_dir: Path | None) -> list[Panel]:
@@ -209,6 +211,12 @@ class Dash:
         )
 
 
+def allowed_hosts(port: int) -> set[str]:
+    """The Host header values of a browser on this machine, which stops a page on another name from reading the dashboard."""
+    names = ("localhost", "127.0.0.1")
+    return {*names, *(f"{name}:{port}" for name in names)}
+
+
 def make_server(dash: Dash, port: int | None = None) -> HTTPServer:
     """A single-threaded server on 127.0.0.1, so panels run one at a time.
 
@@ -217,6 +225,12 @@ def make_server(dash: Dash, port: int | None = None) -> HTTPServer:
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if self.headers.get("Host") not in allowed_hosts(self.connection.getsockname()[1]):
+                self.send_error(403, "Host not allowed")
+                return
+            if self.path != "/":
+                self.send_error(404)
+                return
             data = dash.page().encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")

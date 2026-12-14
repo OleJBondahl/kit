@@ -145,3 +145,7 @@ def check_dash(path: Path, dash: object) -> None:
         every = panel.get("every", 1)
         if isinstance(every, bool) or not isinstance(every, int | float) or every <= 0:
             raise KitError(f"{where}: every must be a positive number of seconds", USAGE)
+    titles = [panel["title"] for panel in panels]
+    repeated = sorted({title for title in titles if titles.count(title) > 1})
+    if repeated:
+        raise KitError(f"{path}: dash.panels titles must be unique; repeated: {', '.join(map(repr, repeated))}", USAGE)

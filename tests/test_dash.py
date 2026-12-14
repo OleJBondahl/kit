@@ -1,3 +1,4 @@
+import http.client
 import json
 import socket
 import threading
@@ -259,3 +260,72 @@ def test_title_and_heading_lead_with_the_repo_name(repo: Path, capsys: pytest.Ca
     out = capsys.readouterr().out
     assert "<title>proj - kit dash</title>" in out
     assert "<h1>proj - kit dash</h1>" in out
+
+
+def _get(server: dash.HTTPServer, path: str, host: str | None) -> tuple[int, str]:
+    thread = threading.Thread(target=server.handle_request)
+    thread.start()
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+        connection.putrequest("GET", path, skip_host=True)
+        if host is not None:
+            connection.putheader("Host", host)
+        connection.endheaders()
+        reply = connection.getresponse()
+        return reply.status, reply.read().decode()
+    finally:
+        thread.join()
+        connection.close()
+        server.server_close()
+
+
+def _served() -> dash.HTTPServer:
+    return dash.make_server(dash.Dash(lambda: [dash.Panel("p", None, lambda: (0, "served", ""))], 180), 0)
+
+
+def test_other_paths_are_404() -> None:
+    server = _served()
+    status, body = _get(server, "/favicon.ico", f"localhost:{server.server_port}")
+    assert status == 404
+    assert "served" not in body
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "localhost:{port}", "127.0.0.1:{port}"])
+def test_loopback_host_names_are_served(host: str) -> None:
+    server = _served()
+    status, body = _get(server, "/", host.format(port=server.server_port))
+    assert status == 200
+    assert "served" in body
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:{port}", "localhost:1", "127.0.0.1.evil.example", "localhost@evil.example", None])
+def test_other_host_headers_are_refused(host: str | None) -> None:
+    server = _served()
+    status, body = _get(server, "/", None if host is None else host.format(port=server.server_port))
+    assert status == 403
+    assert "served" not in body
+
+
+def test_state_log_without_the_heading_says_so(repo: Path) -> None:
+    state = repo / "S.md"
+    state.write_text("# s\nintro\n")
+    code, out, _ = dash.state_log(state)
+    assert code == 0
+    assert dash.HEADING in out
+    assert "S.md" in out
+
+
+def test_state_log_with_an_empty_heading_says_so(repo: Path) -> None:
+    state = repo / "S.md"
+    state.write_text(f"# s\n{dash.HEADING}\n\n## Other\nx\n")
+    code, out, _ = dash.state_log(state)
+    assert code == 0
+    assert "empty" in out
+    assert "S.md" in out
+
+
+def test_duplicate_panel_titles_are_refused_naming_file_and_titles(repo: Path) -> None:
+    _panels(repo, 'title = "t"\nrun = "x"', 'title = "u"\nrun = "x"', 'title = "t"\nrun = "y"')
+    with pytest.raises(KitError, match=r"\.kit\.toml.*'t'") as error:
+        load_project(repo)
+    assert error.value.code == 2
