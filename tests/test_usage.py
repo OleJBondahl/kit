@@ -125,3 +125,101 @@ def test_calibration_leaves_a_weekly_reset_pair_out_of_the_fit():
     k, _ = plan.fit_k(anchors, [row(30), row(90)])
     assert k == pytest.approx(0.05)
     assert plan.calibrate([row(30)], anchors[1:], T0.timestamp() + 7200)[0] == plan.DEFAULT_K
+
+
+BASE = datetime.now(UTC) - timedelta(minutes=10)
+
+
+def convo(path: Path, *events: tuple, base: datetime = BASE) -> Path:
+    """Events: ("u", t) a prompt; ("r", t, tool id) a tool result; ("a", t, msg id, out, *tool ids) an assistant line; t in seconds."""
+    recs = []
+    for kind, t, *rest in events:
+        at = base + timedelta(seconds=t)
+        if kind == "a":
+            rec = json.loads(line(rest[0], rest[1], at=at))
+            rec["message"]["content"] = [{"type": "tool_use", "id": i} for i in rest[2:]]
+        else:
+            content = "go" if kind == "u" else [{"type": "tool_result", "tool_use_id": rest[0]}]
+            rec = {"type": "user", "timestamp": at.isoformat(), "message": {"content": content}}
+        recs.append(json.dumps(rec) + "\n")
+    return write(path, *recs)
+
+
+SESSION = "5e55105a-0000"
+GAP = (("u", 0), ("a", 9, "m1", 5), ("a", 10, "m1", 20, "t1"), ("r", 40, "t1"), ("a", 50, "m2", 7))  # m1 streamed twice; a 30 s tool gap
+
+
+def jobs_root(tmp_path: Path) -> Path:
+    root, sub = tmp_path / "projects", tmp_path / "projects" / (CODE + "proj") / SESSION / "subagents"
+    convo(sub / "agent-a1.jsonl", *GAP)
+    (sub / "agent-a1.meta.json").write_text('{"agentType": "reviewer", "description": "d1", "effort": "high"}')
+    convo(sub / "agent-a2.jsonl", ("u", 0), ("a", 20, "m3", 1))  # no meta file
+    for name in "xy":
+        convo(sub / "workflows" / "wf_r1-abc" / f"agent-{name}.jsonl", ("u", 0), ("a", 30, f"w{name}", 100))
+    (sub.parent / "workflows").mkdir()
+    (sub.parent / "workflows" / "wf_r1-abc.json").write_text('{"workflowName": "flow", "durationMs": 60000}')
+    convo(root / (CODE + "proj") / f"{SESSION}.jsonl", ("u", 0), ("a", 5, "s1", 3))
+    convo(root / (CODE + "acme") / "u2" / "subagents" / "agent-z.jsonl", ("u", 0), ("a", 5, "z1", 1))
+    return root
+
+
+def jobs(tmp_path: Path, capsys, *args: str) -> list[dict]:
+    assert cli.main(["usage", "jobs", "--json", "--root", str(tmp_path / "projects"), *args], ctx=Context(cwd=tmp_path)) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_agent_row_counts_a_streamed_message_once_and_splits_the_wall_into_tool_and_model_time(tmp_path, capsys):
+    jobs_root(tmp_path)
+    row = next(r for r in jobs(tmp_path, capsys, "--project", "proj") if r["description"] == "d1")
+    assert (row["type"], row["effort"], row["session"], row["output"], row["tools"], row["wall_s"]) == ("reviewer", "high", "5e55105a", 27, 1, 50)
+    assert (row["tool_pct"], row["model_pct"]) == (60, 40)  # 30 s of 50 s in the tool; model 0-10 and 40-50
+    assert row["usd"] == pytest.approx(27 * 10 / 1e6)
+    assert {"start", "project", "model", "input", "cache_write", "cache_read"} <= set(row)
+
+
+def test_parallel_tool_calls_never_push_the_shares_past_100(tmp_path, capsys):
+    convo(
+        tmp_path / "projects" / "-x" / "u" / "subagents" / "agent-p.jsonl",
+        ("u", 0),
+        ("a", 10, "m", 1, "t1"),
+        ("a", 11, "m", 1, "t2"),
+        ("r", 40, "t1"),
+        ("r", 45, "t2"),
+        ("a", 50, "n", 1),
+    )
+    row = jobs(tmp_path, capsys)[0]
+    assert (row["tool_pct"], row["model_pct"], row["tools"]) == (70, 30, 2)  # tool 10-45 of 50 s, counted once
+
+
+def test_a_workflow_run_is_one_row_with_its_agents_summed_and_the_run_record_wall(tmp_path, capsys):
+    jobs_root(tmp_path)
+    runs = [r for r in jobs(tmp_path, capsys) if r["type"] == "workflow"]
+    assert [(r["description"], r["output"], r["wall_s"]) for r in runs] == [("flow wf_r1-abc (2 agents)", 200, 60)]
+
+
+def test_sessions_are_added_on_request_with_their_own_tokens_only(tmp_path, capsys):
+    jobs_root(tmp_path)
+    assert not [r for r in jobs(tmp_path, capsys) if r["type"] == "session"]
+    sessions = [r for r in jobs(tmp_path, capsys, "--sessions") if r["type"] == "session"]
+    assert [(r["project"], r["output"]) for r in sessions] == [("proj", 3)]
+    assert [r["project"] for r in jobs(tmp_path, capsys, "--project", "acme")] == ["acme"]
+
+
+def test_a_job_whose_last_line_is_before_the_window_is_left_out(tmp_path, capsys):
+    convo(tmp_path / "projects" / "-x" / "u" / "subagents" / "agent-old.jsonl", *GAP, base=BASE - timedelta(hours=5))
+    assert jobs(tmp_path, capsys, "--since", "1h") == []
+    assert len(jobs(tmp_path, capsys, "--since", "6h")) == 1
+
+
+def test_jobs_table_and_refusals(tmp_path, capsys):
+    jobs_root(tmp_path)
+    args = ["usage", "jobs", "--root", str(tmp_path / "projects")]
+    assert cli.main(args, ctx=Context(cwd=tmp_path)) == 0
+    assert re.search(r"reviewer\s+d1\s+claude-sonnet-5-5\s+high", capsys.readouterr().out)
+    for bad, text in (
+        (["--since", "x"], "BAD --since"),
+        (["--project=-x"], "looks like an option"),
+        (["--root", str(tmp_path / "none")], "MISSING SOURCE"),
+    ):
+        assert cli.main([*args, *bad], ctx=Context(cwd=tmp_path)) in (1, 2)
+        assert text in capsys.readouterr().err

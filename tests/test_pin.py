@@ -91,7 +91,7 @@ def test_guard_stops_reexec(pinned, capsys) -> None:
 
 def test_run_anywhere_verbs_not_reexeced(pinned) -> None:
     repo, fake = pinned
-    for args in (["hook", "deny"], ["wait"], ["git", "show"], ["proc", "stop"]):
+    for args in (["hook", "deny"], ["wait"], ["git", "show"], ["proc", "stop"], ["usage", "jobs"]):
         assert pin_exec.maybe_reexec(args, repo, {}) is None
     assert not fake.calls
 
