@@ -14,7 +14,7 @@ from kit_cli.errors import USAGE, KitError
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-NOUNS = ("git", "wait", "proc", "scratch", "state", "wt", "decision", "ci", "sync", "land", "export", "hook", "map", "pin", "web")
+NOUNS = ("git", "wait", "proc", "scratch", "state", "wt", "decision", "ci", "sync", "land", "export", "hook", "map", "pin", "web", "dash")
 
 
 class Verb(NamedTuple):

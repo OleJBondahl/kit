@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 PROJECT_FILE = ".kit.toml"
 DEFAULT_STATE_DIR = ".kit-state"
-KNOWN_KEYS = ("kit", "state_dir", "gate", "land", "wt", "ci", "decision", "sync", "hook", "map")
+KNOWN_KEYS = ("kit", "state_dir", "gate", "land", "wt", "ci", "decision", "sync", "hook", "map", "dash")
 SYNC_KEYS = {  # the one home of the `[sync]` keys: config validation and `kit sync --help` both read it
     "root": "folder holding the clones (default ~/code); `--root` overrides",
     "clones": "list of clone folder names under root (required)",
@@ -37,6 +37,7 @@ TABLE_KEYS = {
     "sync": tuple(SYNC_KEYS),
     "hook": ("verbs",),
     "map": ("roots",),
+    "dash": ("panels",),
 }
 
 
@@ -89,6 +90,7 @@ def load_project(root: Path) -> Project:
         bad = sorted(set(inner).difference(keys)) if isinstance(inner, dict) else []
         if bad:
             raise KitError(f"{path}: unknown key {bad[0]!r} in [{table}]; the keys are {', '.join(keys)}", USAGE)
+    check_dash(path, data.get("dash"))
     return Project(root, data)
 
 
@@ -122,3 +124,24 @@ class Context:
                 raise KitError(f"{machine_path(self.env)} has no key {dotted!r}", USAGE)
             node = node[part]
         return node
+
+
+PANEL_KEYS = ("title", "run", "every")
+
+
+def check_dash(path: Path, dash: object) -> None:
+    """`[dash] panels` is a list of tables `{title, run, every?}`: title and run text, every a positive number."""
+    if dash is None:
+        return
+    panels = dash.get("panels", []) if isinstance(dash, dict) else None
+    if not isinstance(panels, list):
+        raise KitError(f"{path}: dash.panels must be an array of tables with title and run", USAGE)
+    for number, panel in enumerate(panels, 1):
+        where = f"{path}: dash.panels[{number}]"
+        if not isinstance(panel, dict) or not all(isinstance(panel.get(key), str) and panel[key] for key in ("title", "run")):
+            raise KitError(f"{where} needs a non-empty title and run (text)", USAGE)
+        if set(panel).difference(PANEL_KEYS):
+            raise KitError(f"{where}: unknown key {min(set(panel).difference(PANEL_KEYS))!r}; the keys are {', '.join(PANEL_KEYS)}", USAGE)
+        every = panel.get("every", 1)
+        if isinstance(every, bool) or not isinstance(every, int | float) or every <= 0:
+            raise KitError(f"{where}: every must be a positive number of seconds", USAGE)
