@@ -8,7 +8,9 @@ import pytest
 
 from kit_cli import cli
 from kit_cli.config import Context
+from kit_cli.errors import KitError
 from kit_cli.usagelib import plan, scan
+from kit_cli.usagelib.jobs import trace_of
 from kit_cli.usagelib.prices import cost
 
 T0 = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
@@ -223,3 +225,20 @@ def test_jobs_table_and_refusals(tmp_path, capsys):
     ):
         assert cli.main([*args, *bad], ctx=Context(cwd=tmp_path)) in (1, 2)
         assert text in capsys.readouterr().err
+
+
+def test_a_garbled_line_names_its_file_and_line_in_both_readers(tmp_path):
+    f = write(tmp_path / "projects" / "s.jsonl", line("m1", 1), '{"usage": cut off\n')
+    with pytest.raises(KitError, match=r"BAD TRANSCRIPT .*s\.jsonl:2: .*remove that line"):
+        scan.scan(tmp_path / "projects", 0, tmp_path / "cache.json")
+    with pytest.raises(KitError, match=r"BAD TRANSCRIPT .*s\.jsonl:2"):
+        trace_of([f])
+
+
+def test_an_old_format_cache_is_dropped_and_the_new_one_is_written_whole(tmp_path):
+    root, cache = tmp_path / "projects", tmp_path / "cache.json"
+    f = write(root / "s.jsonl", line("m1", 100))
+    cache.write_text(json.dumps({str(f): {"size": f.stat().st_size, "mtime": f.stat().st_mtime, "rows": []}}), encoding="utf-8")
+    assert len(scan.scan(root, 0, cache)) == 1  # the unversioned cache said no rows; it was not trusted
+    assert json.loads(cache.read_text(encoding="utf-8"))["version"] == scan.CACHE_VERSION
+    assert not cache.with_suffix(".tmp").exists()

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from kit_cli.usagelib.prices import cost
-from kit_cli.usagelib.scan import dedupe, project_label, row_of
+from kit_cli.usagelib.scan import dedupe, load, project_label, row_of
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,8 +53,8 @@ def trace_of(paths: list[Path]) -> Trace:
     for path in paths:
         prev = None
         with path.open(encoding="utf-8", errors="replace") as fh:
-            for text in fh:
-                rec = json.loads(text)
+            for number, text in enumerate(fh, 1):
+                rec = load(text, path, number)
                 if "timestamp" not in rec:
                     continue
                 at = datetime.fromisoformat(rec["timestamp"]).timestamp()

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
     from kit_cli.usagelib.prices import Row
 
+CACHE_VERSION = 1  # bump when the cached row shape changes; an older cache is dropped and rebuilt
 OTHER = "other"  # the label of every folder outside ~/code
 WORKTREE = re.compile(r"-wt(?:-|$)")
 
@@ -50,13 +51,21 @@ def row_of(rec: dict[str, Any]) -> Row | None:
     ]
 
 
-def parse_line(line: str) -> Row | None:
-    return row_of(json.loads(line)) if '"usage"' in line else None
+def load(text: str, path: Path, number: int) -> dict[str, Any]:
+    """One transcript line as JSON; a cut-off or garbled line names its file and line number."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise KitError(f"BAD TRANSCRIPT {path}:{number}: {error.msg}; remove that line or move the file out of the root") from error
+
+
+def parse_line(line: str, path: Path, number: int) -> Row | None:
+    return row_of(load(line, path, number)) if '"usage"' in line else None
 
 
 def parse_file(path: Path) -> list[Row]:
     with path.open(encoding="utf-8", errors="replace") as fh:
-        return [r for line in fh if (r := parse_line(line))]
+        return [r for number, line in enumerate(fh, 1) if (r := parse_line(line, path, number))]
 
 
 def dedupe(rows: Iterable[Row], since: float = 0.0) -> list[Row]:
@@ -72,7 +81,8 @@ def scan(root: Path, since: float, cache: Path) -> list[Row]:
     """Deduped rows since `since` from every transcript under root, each ending with its project label (added here, not cached)."""
     if not root.is_dir():
         raise KitError(f"MISSING SOURCE {root}: the Claude session transcripts are missing (pass --root DIR)")
-    old = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    stored = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    old = stored.get("files", {}) if stored.get("version") == CACHE_VERSION else {}
     new: dict[str, dict[str, Any]] = {}
     rows: list[Row] = []
     for p in root.glob("**/*.jsonl"):
@@ -86,5 +96,7 @@ def scan(root: Path, since: float, cache: Path) -> list[Row]:
         project = project_label(p.relative_to(root).parts[0])
         rows += [[*r, project] for r in hit["rows"]]
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(new), encoding="utf-8")
+    tmp = cache.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"version": CACHE_VERSION, "files": new}), encoding="utf-8")
+    tmp.replace(cache)
     return dedupe(rows, since)
