@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.5.1
 
 - `kit usage plan` and `kit usage jobs` skip a cut-off or garbled transcript line instead of failing; one stderr line per file names it, the count skipped and the first line number. Exit stays 0 and `--json` stdout stays clean.
 
