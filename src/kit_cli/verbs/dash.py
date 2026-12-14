@@ -22,6 +22,7 @@ from kit_cli import gitrun
 from kit_cli.cli import Verb
 from kit_cli.config import DEFAULT_STATE_DIR, PROJECT_FILE, load_project
 from kit_cli.errors import USAGE, KitError
+from kit_cli.verbs import dash_md
 from kit_cli.verbs.state import HEADING, STATE_FILE
 
 if TYPE_CHECKING:
@@ -61,6 +62,7 @@ class Panel(NamedTuple):
     title: str
     every: float | None
     fn: Callable[[], tuple[int, str, str]]
+    format: str = "text"
 
 
 def shell(command: str, cwd: Path, timeout: float) -> tuple[int, str, str]:
@@ -133,7 +135,7 @@ def builtin_panels(root: Path, state_dir: Path | None) -> list[Panel]:
 
 
 def project_panels(root: Path, rows: list[dict[str, object]], timeout: float) -> list[Panel]:
-    return [Panel(str(row["title"]), row.get("every"), _runner(str(row["run"]), root, timeout)) for row in rows]  # ty: ignore[invalid-argument-type] -- every is validated as a number or absent
+    return [Panel(str(row["title"]), row.get("every"), _runner(str(row["run"]), root, timeout), str(row.get("format", "text"))) for row in rows]  # ty: ignore[invalid-argument-type] -- every is validated as a number or absent
 
 
 def _runner(command: str, root: Path, timeout: float) -> Callable[[], tuple[int, str, str]]:
@@ -153,8 +155,10 @@ def _cell(value: object) -> str:
     return value if isinstance(value, str) else json.dumps(value)
 
 
-def body_html(out: str) -> str:
-    """OUT as a table when it parses as a non-empty JSON list of objects, else as preformatted text."""
+def body_html(out: str, fmt: str = "text") -> str:
+    """OUT as HTML from Markdown when FMT is "md"; else as a table when it parses as a non-empty JSON list of objects, else as preformatted text."""
+    if fmt == "md":
+        return dash_md.render(out)
     try:
         data = json.loads(out)
     except ValueError:
@@ -173,7 +177,7 @@ def age(seconds: float) -> str:
 def panel_html(panel: Panel, result: Result, now: float) -> str:
     meta = f"updated {age(now - result.at)} ago, ran {result.took:.1f} s"
     if result.code == 0:
-        content = body_html(result.out)
+        content = body_html(result.out, panel.format)
     else:
         tail = "\n".join(result.err.rstrip().splitlines()[-TAIL_LINES:])
         content = f'<p class="bad">exit code {result.code}</p><pre>{html.escape(tail)}</pre>'

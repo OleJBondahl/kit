@@ -126,11 +126,12 @@ class Context:
         return node
 
 
-PANEL_KEYS = ("title", "run", "every")
+PANEL_KEYS = ("title", "run", "every", "format")
+PANEL_FORMATS = ("text", "md")
 
 
 def check_dash(path: Path, dash: object) -> None:
-    """`[dash] panels` is a list of tables `{title, run, every?}`: title and run text, every a positive number."""
+    """`[dash] panels` is a list of tables `{title, run, every?, format?}`: title and run text, every a positive number, format "text" or "md"."""
     if dash is None:
         return
     panels = dash.get("panels", []) if isinstance(dash, dict) else None
@@ -145,6 +146,8 @@ def check_dash(path: Path, dash: object) -> None:
         every = panel.get("every", 1)
         if isinstance(every, bool) or not isinstance(every, int | float) or every <= 0:
             raise KitError(f"{where}: every must be a positive number of seconds", USAGE)
+        if panel.get("format", "text") not in PANEL_FORMATS:
+            raise KitError(f"{where} ({panel['title']!r}): format must be one of {', '.join(PANEL_FORMATS)}", USAGE)
     titles = [panel["title"] for panel in panels]
     repeated = sorted({title for title in titles if titles.count(title) > 1})
     if repeated:

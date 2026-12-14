@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.3.1
+
+- `kit dash`: a `[[dash.panels]]` row may set `format = "md"` to render its output as Markdown (headings, pipe tables, bullets, fences, code, bold); `format` is `"text"` or `"md"`.
+
 ## 0.3.0
 
 - `kit dash`: a localhost dashboard of the repo (worktrees, origin/main log, state log, project panels from `.kit.toml [dash]`); first free port from 8765, run-anywhere (no pin re-exec), refreshes every few minutes; refuses a foreign Host header.

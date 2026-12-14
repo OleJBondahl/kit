@@ -83,7 +83,7 @@ a conflict exits 3 and is left in progress.
 - `sync`: opt-in by `sync = true` or a `[sync]` table; machine `[sync]` keys are listed in `kit sync push --help`; `keep` globs override skipping. `push` copies each clone's `state_dir` (read from that clone's own `.kit.toml`, else `.kit-state`) and its Claude auto-memory folder, `restore` brings both back, and the `skipped:` lines give every class left out with its reason.
 - `hook`: `[hook.verbs]` maps a substring of a raw command to the text printed with the denial; kit names a kit verb only when `.kit.toml` exists.
 - `map`: `roots` (default `["src"]`).
-- `dash`: `panels`, an array of tables `{ title, run, every }` (`run` is a shell command run in the repo toplevel; `every` is optional seconds, default the page interval).
+- `dash`: `panels`, an array of tables `{ title, run, every, format }` (`run` is a shell command run in the repo toplevel; `every` is optional seconds, default the page interval; `format` is `"text"` (default) or `"md"`).
 - Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
 - `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from git+https://github.com/OleJBondahl/kit@vPIN kit` (the public tag; `pin_exec.PIN_SOURCE` is the one place to switch to PyPI) (guard `KIT_PINNED=1`; not for run-anywhere verbs and never for `pin set`).
 
@@ -104,5 +104,5 @@ exits 1 when it is taken. It prints `kit dash: REPO at http://localhost:PORT/`; 
 commit, commits ahead of origin/main), the last 20 commits of origin/main, and the top 25 lines of the state file's log when it
 exists. `[dash] panels` adds shell commands. A panel reruns when its last result is older than its interval; panels run one
 after another, each under a 60 s timeout. A failing or timed-out panel (code 124) shows its exit code and stderr tail. Output that
-is a JSON list of objects renders as a table, anything else as preformatted text; all output is HTML-escaped. The page refreshes
+is a JSON list of objects renders as a table, anything else as preformatted text; a panel with `format = "md"` renders its output as Markdown instead (headings, pipe tables, bullets, fences, `code`, bold; no links or raw HTML). All output is HTML-escaped. The page refreshes
 itself with a meta tag at the same interval. Panel titles must be unique. Only `/` is served (other paths get 404) and only for a `localhost` or `127.0.0.1` Host header (else 403).

@@ -18,7 +18,7 @@ def _once(repo: Path, *args: str) -> int:
 
 
 def _panels(repo: Path, *panels: str) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.3.0"\n' + "".join(f"[[dash.panels]]\n{p}\n" for p in panels))
+    (repo / ".kit.toml").write_text('kit = "0.3.1"\n' + "".join(f"[[dash.panels]]\n{p}\n" for p in panels))
 
 
 def test_once_without_kit_toml_shows_the_git_panels(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -40,7 +40,7 @@ def test_worktree_row_has_branch_subject_and_ahead(repo: Path) -> None:
 
 
 def test_state_log_panel_reads_the_log_section_only(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.3.0"\n')
+    (repo / ".kit.toml").write_text('kit = "0.3.1"\n')
     state = repo / ".kit-state"
     state.mkdir()
     (state / "ORCHESTRATOR-STATE.md").write_text("# s\nintro-line\n## LOG (newest first)\n- newest\n- older\n## Other\ntail-line\n")
@@ -327,5 +327,62 @@ def test_state_log_with_an_empty_heading_says_so(repo: Path) -> None:
 def test_duplicate_panel_titles_are_refused_naming_file_and_titles(repo: Path) -> None:
     _panels(repo, 'title = "t"\nrun = "x"', 'title = "u"\nrun = "x"', 'title = "t"\nrun = "y"')
     with pytest.raises(KitError, match=r"\.kit\.toml.*'t'") as error:
+        load_project(repo)
+    assert error.value.code == 2
+
+
+def _md(repo: Path, capsys: pytest.CaptureFixture[str], text: str, fmt: str = 'format = "md"\n') -> str:
+    (repo / "m.md").write_text(text)
+    _panels(repo, f'title = "t"\n{fmt}run = "cat m.md"')
+    assert _once(repo) == 0
+    return capsys.readouterr().out.split("<h2>t</h2>")[1]
+
+
+def test_md_headings_start_at_h3_and_clamp(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "# a\n## b\n###### c\n")
+    assert "<h3>a</h3><h4>b</h4><h6>c</h6>" in out
+
+
+def test_md_pipe_table_pads_short_rows_and_trims_cells(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 |\n")
+    assert "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr><tr><td>3</td><td></td></tr></table>" in out
+
+
+def test_md_bullets_and_paragraphs(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "- x\n* y\n\nline one\nline two\n\nnext\n")
+    assert "<ul><li>x</li><li>y</li></ul>" in out
+    assert "<p>line one<br>line two</p><p>next</p>" in out
+
+
+def test_md_fence_is_preformatted_and_not_interpreted(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "```\n# not a heading <b>\n| a |\n```\n")
+    assert "<pre># not a heading &lt;b&gt;\n| a |</pre>" in out
+    assert "<h3>" not in out
+
+
+def test_md_inline_code_and_bold(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "use `a **b**` and **bold**\n")
+    assert "<p>use <code>a **b**</code> and <strong>bold</strong></p>" in out
+
+
+def test_md_hostile_input_is_escaped(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "# <script>h</script>\n\n| <script>c</script> |\n|---|\n| <img src=x onerror=1> |\n")
+    assert "<script>" not in out
+    assert "<img" not in out
+    assert "<h3>&lt;script&gt;h&lt;/script&gt;</h3>" in out
+    assert "<th>&lt;script&gt;c&lt;/script&gt;</th>" in out
+
+
+def test_without_format_a_markdown_table_stays_preformatted(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = _md(repo, capsys, "| a |\n|---|\n| 1 |\n", fmt="")
+    assert "<pre>| a |\n|---|\n| 1 |</pre>" in out
+    assert "<table>" not in out
+
+
+def test_format_text_is_accepted_and_html_is_refused(repo: Path) -> None:
+    (repo / ".kit.toml").write_text('[[dash.panels]]\ntitle = "t"\nrun = "x"\nformat = "text"\n')
+    assert load_project(repo).get("dash.panels")[0]["format"] == "text"
+    (repo / ".kit.toml").write_text('[[dash.panels]]\ntitle = "t"\nrun = "x"\nformat = "html"\n')
+    with pytest.raises(KitError, match=r"dash\.panels\[1\] \('t'\): format must be one of text, md") as error:
         load_project(repo)
     assert error.value.code == 2
