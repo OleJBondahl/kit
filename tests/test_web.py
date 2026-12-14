@@ -67,7 +67,7 @@ def test_get_refuses_other_schemes_and_dead_hosts(tmp_path):
 
 
 def fake_browser(monkeypatch, body=b"text", code=0, stderr="", title="Fine"):
-    def run_(argv):
+    def run_(argv, env=None):
         if code == 0:
             from pathlib import Path
 
@@ -138,3 +138,22 @@ def test_part_without_keys_nothing_found_and_a_refused_key(monkeypatch, tmp_path
 def test_get_refuses_an_empty_200(site, tmp_path):
     assert run(tmp_path, "get", f"{site}/empty", "a.html") == fetch.BLOCKED
     assert not (tmp_path / "a.html").exists()
+
+
+def test_click_rule_stops_a_tab_and_keeps_a_load_more():
+    from kit_cli.weblib import clicks
+
+    assert not clicks.should_continue(100, 100, 1, visible=True)  # a tab: nothing grew
+    assert not clicks.should_continue(100, 200, 1, visible=False)  # gone
+    assert clicks.should_continue(100, 200, 1, visible=True)  # a "Load more": grew
+    assert not clicks.should_continue(100, 200, clicks.MAX_CLICKS, visible=True)  # the cap holds
+
+
+def test_render_passes_headless_by_environment(monkeypatch, tmp_path):
+    seen = []
+    fake_browser(monkeypatch)
+    inner = web.run_browser
+    monkeypatch.setattr(web, "run_browser", lambda argv, env=None: (seen.append(env), inner(argv))[1])
+    assert run(tmp_path, "render", "http://x/", "a.txt") == 0
+    assert run(tmp_path, "render", "http://x/", "b.txt", "--headless") == 0
+    assert seen == [None, {"KIT_RENDER_HEADLESS": "1"}]
