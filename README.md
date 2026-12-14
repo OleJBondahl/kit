@@ -1,7 +1,7 @@
 # kit
 
 General session tools for git repositories, as one CLI: worktrees, ref queries, waiting on logs, process control,
-state and scratch housekeeping, decision numbering, gate logs, workspace mirroring, landing, export, a deny-hook, a localhost dashboard (`kit dash`) and
+state and scratch housekeeping, decision numbering, gate logs, workspace mirroring, landing, export, a deny-hook, a localhost dashboard (`kit dash`), token and cost usage from Claude Code transcripts (`kit usage jobs`, `kit usage plan`) and
 web fetching ([guideline](docs/web-fetching.md)).
 
 ```

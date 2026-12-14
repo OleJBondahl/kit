@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- `kit usage jobs`: one row per subagent job and workflow run (`--sessions` adds main sessions) with tokens, USD, wall time, tool calls and model and tool time shares; runs anywhere.
+- `kit usage plan`: the plan % estimate from transcript tokens at API prices, calibrated by `--reading N`; `--json` for tools.
+
 ## 0.4.0
 
 - `kit web`: the judge refuses an empty 200 response (exit 20).
