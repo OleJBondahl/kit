@@ -15,6 +15,7 @@ PAGES = {
     "/page": (200, b"<title>Fine</title>hello"),
     "/denied": (403, b"no"),
     "/check": (200, b"<title>Just a moment...</title>"),
+    "/empty": (200, b""),
     "/gone": (404, b""),
     "/broken": (500, b""),
 }
@@ -132,3 +133,8 @@ def test_part_without_keys_nothing_found_and_a_refused_key(monkeypatch, tmp_path
     replies(monkeypatch, lambda url: (200, url, "application/json", b'{"Errors": [{"Message": "bad key"}]}'))
     with pytest.raises(KitError):
         parts.search("X1", {"mouser_key": "k"})
+
+
+def test_get_refuses_an_empty_200(site, tmp_path):
+    assert run(tmp_path, "get", f"{site}/empty", "a.html") == fetch.BLOCKED
+    assert not (tmp_path / "a.html").exists()

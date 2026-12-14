@@ -66,6 +66,8 @@ def judge(url: str, reply: Reply, dest: Path) -> None:
         raise failure(BLOCKED, f"{url}: HTTP {reply.status}")
     if reply.status >= REDIRECT:
         raise failure(UNREACHABLE, f"{url}: HTTP {reply.status}")
+    if not reply.body:
+        raise failure(BLOCKED, f"{url}: HTTP {reply.status} with an empty body")
     if dest.suffix.lower() == ".pdf" and not reply.body.startswith(b"%PDF"):
         raise failure(BLOCKED, f"{url}: asked for a PDF, got {reply.content_type}")
 
