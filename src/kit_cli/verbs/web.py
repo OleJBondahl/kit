@@ -34,7 +34,7 @@ def _get(args: argparse.Namespace, ctx: Context) -> int:
     refuse_dash(args.url, args.file)
     dest = ctx.cwd / args.file
     fetch.check_free(dest, force=args.force)
-    reply = fetch.send(args.url)
+    reply = fetch.send(args.url, retry=True)
     fetch.judge(args.url, reply, dest)
     fetch.save(dest, reply.body, args.url, reply.final_url, "get")
     sys.stdout.write(f"{dest}  {len(reply.body)} bytes  {reply.content_type}\n")

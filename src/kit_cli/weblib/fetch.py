@@ -5,26 +5,29 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, NamedTuple
+from pathlib import Path
+from typing import NamedTuple
 
 from kit_cli import __version__
 from kit_cli.errors import USAGE, KitError
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 BLOCKED = 20
 NOT_FOUND = 21
 UNREACHABLE = 22
 TIMEOUT = 60
 REDIRECT = 300  # urllib follows redirects, so anything from here up is a failure
-AGENT = f"kit-web/{__version__}"  # says what it is: a site that refuses it is not talked around
+CURL_CFFI = "curl_cffi==0.17.1"
+SCRIPT = Path(__file__).parent / "impersonate.py"
+AGENT = f"kit-web/{__version__}"  # the first try names itself; only the one retry is browser-like
 _BLOCK_TITLE = re.compile(r"<title>[^<]*(access denied|just a moment|attention required|403 error|access to this page)", re.IGNORECASE)
 NEXT = {
-    BLOCKED: "the site refuses this client. Try the maker's or a distributor's copy, `kit web part`, `kit web render`, or ask for a manual download.",
+    BLOCKED: "the site refuses this client (a 401 or 403 was retried once, browser-like). Try the maker's or a distributor's copy,"
+    " `kit web part`, `kit web render`, or ask for a manual download.",
     NOT_FOUND: "check the address, or search again for the current one.",
     UNREACHABLE: "try again later, or find another copy.",
 }
@@ -46,16 +49,40 @@ def check_url(url: str) -> None:
         raise KitError(f"{url!r} is not an http(s) address", USAGE)
 
 
-def send(url: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> Reply:
-    check_url(url)
-    request = urllib.request.Request(url, data=data, headers={"User-Agent": AGENT, "Accept": "*/*", **(headers or {})})  # noqa: S310 -- checked above
+def _get_once(url: str, data: bytes | None, headers: dict[str, str] | None) -> Reply:
+    request = urllib.request.Request(url, data=data, headers={"User-Agent": AGENT, "Accept": "*/*", **(headers or {})})  # noqa: S310 -- checked by send
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 -- checked above
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 -- checked by send
             return Reply(answer.status, answer.url, answer.headers.get_content_type(), answer.read())
     except urllib.error.HTTPError as error:
         return Reply(error.code, url, error.headers.get_content_type(), error.read())
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
         raise failure(UNREACHABLE, f"{url}: {error}") from error
+
+
+def _browser_get(url: str) -> Reply:
+    """One GET by a browser-like client, in a pinned `uvx` subprocess so kit itself gains no dependency."""
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "body"
+        argv = ["uvx", "--with", CURL_CFFI, "python", str(SCRIPT), url, str(out)]
+        try:
+            done = subprocess.run(argv, text=True, capture_output=True, check=False)
+        except OSError as error:
+            raise failure(UNREACHABLE, f"{url}: the browser-like retry could not start ({error})") from error
+        if done.returncode != 0:
+            last = done.stderr.strip().splitlines()[-1:] or ["the retry failed"]
+            raise failure(UNREACHABLE, f"{url}: {last[0]}")
+        status, final_url, content_type = done.stdout.strip().splitlines()[-1].split("\t")
+        return Reply(int(status), final_url, content_type, out.read_bytes())
+
+
+def send(url: str, data: bytes | None = None, headers: dict[str, str] | None = None, *, retry: bool = False) -> Reply:
+    """One request; with `retry`, a GET refused with 401 or 403 is made once more by `_browser_get`, and that answer stands."""
+    check_url(url)
+    reply = _get_once(url, data, headers)
+    if retry and data is None and reply.status in (401, 403):
+        return _browser_get(url)
+    return reply
 
 
 def judge(url: str, reply: Reply, dest: Path) -> None:

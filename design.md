@@ -92,8 +92,8 @@ a conflict exits 3 and is left in progress.
 `kit web get URL FILE`, `kit web render URL FILE [--click TEXT] [--wait S]`, `kit web part NUMBER` (JSON). They run anywhere,
 without `.kit.toml`. The caller chooses FILE; kit keeps no store and no index. A saved file gets `FILE.source.json` (address,
 date, method, sha256), and an existing FILE is kept unless `--force`. A block page or a non-PDF under a `.pdf` name is never
-saved (exit 20). `get` names itself in its User-Agent and nothing in kit hides automation. `render` runs a pinned Playwright
-through `uvx` in a visible window with its own profile beside the machine config, so kit gains no dependency. API keys come from
+saved (exit 20). `get` names itself in its User-Agent, and after a 401 or 403 retries once, browser-like, for a GET only (never the `part` API calls that carry keys). `render` runs a pinned Playwright
+through `uvx` in a visible window (or `--headless`) with its own profile beside the machine config; the `get` retry runs a pinned `curl_cffi` the same way (`uvx --with`), so kit gains no dependency. API keys come from
 the machine config, `[web] mouser_key`, `digikey_id`, `digikey_secret`, and are never printed. See `docs/web-fetching.md`.
 
 ## Dash

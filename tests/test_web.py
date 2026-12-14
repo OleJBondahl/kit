@@ -1,4 +1,5 @@
 import json
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -32,6 +33,22 @@ class Site(BaseHTTPRequestHandler):
         pass
 
 
+@pytest.fixture(autouse=True)
+def no_live_retry(monkeypatch):
+    """A refusal must never start the real uvx retry in a test: each test that wants one sets its own fake."""
+
+    def refuse(url):
+        msg = f"live retry for {url}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(fetch, "_browser_get", refuse)
+
+
+@pytest.fixture
+def retry_refused(monkeypatch):
+    monkeypatch.setattr(fetch, "_browser_get", lambda url: fetch.Reply(403, url, "text/plain", b"no"))
+
+
 @pytest.fixture
 def site():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
@@ -56,6 +73,7 @@ def test_get_saves_the_file_and_its_source(site, tmp_path):
     ("path", "name", "code"),
     [("/denied", "a.html", 20), ("/check", "a.html", 20), ("/page", "a.pdf", 20), ("/gone", "a.html", 21), ("/broken", "a.html", 22)],
 )
+@pytest.mark.usefixtures("retry_refused")
 def test_get_never_saves_the_wrong_thing(site, tmp_path, path, name, code):
     assert run(tmp_path, "get", site + path, name) == code
     assert not (tmp_path / name).exists()
@@ -157,3 +175,49 @@ def test_render_passes_headless_by_environment(monkeypatch, tmp_path):
     assert run(tmp_path, "render", "http://x/", "a.txt") == 0
     assert run(tmp_path, "render", "http://x/", "b.txt", "--headless") == 0
     assert seen == [None, {"KIT_RENDER_HEADLESS": "1"}]
+
+
+def test_a_refusal_is_retried_once_browser_like(site, tmp_path, monkeypatch):
+    calls = []
+
+    def browser(url):
+        calls.append(url)
+        return fetch.Reply(200, url, "text/html", b"<title>Fine</title>through")
+
+    monkeypatch.setattr(fetch, "_browser_get", browser)
+    assert run(tmp_path, "get", f"{site}/denied", "a.html") == 0
+    assert json.loads((tmp_path / "a.html.source.json").read_text())["method"] == "get"
+    assert calls == [f"{site}/denied"]
+    calls.clear()
+    monkeypatch.setattr(fetch, "_browser_get", lambda url: (calls.append(url), fetch.Reply(403, url, "text/plain", b"no"))[1])
+    assert run(tmp_path, "get", f"{site}/denied", "b.html") == fetch.BLOCKED  # the retry's answer stands, no second retry
+    assert len(calls) == 1
+    # a POST, a 404 and a call without retry never start it; a 401 from the part search is a bad key
+    monkeypatch.setattr(fetch, "_browser_get", lambda _url: pytest.fail("retried"))
+    assert fetch.send(f"{site}/denied", b"x", retry=True).status == 501
+    assert fetch.send(f"{site}/denied").status == 403
+    assert fetch.send(f"{site}/gone", retry=True).status == 404
+    # the subprocess itself, with uvx replaced
+    monkeypatch.undo()
+    ran = []
+
+    def fake_run(argv, **_):
+        ran.append(argv)
+        from pathlib import Path
+
+        Path(argv[-1]).write_bytes(b"body")
+        return subprocess.CompletedProcess(argv, 0, "200\thttp://x/f\ttext/html\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert fetch._browser_get("http://x/") == fetch.Reply(200, "http://x/f", "text/html", b"body")
+    assert ran[0][:3] == ["uvx", "--with", fetch.CURL_CFFI]
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 1, "", "boom\n"))
+    with pytest.raises(KitError, match="boom"):
+        fetch._browser_get("http://x/")
+
+    def no_uvx(*_a, **_k):
+        raise FileNotFoundError("uvx")
+
+    monkeypatch.setattr(subprocess, "run", no_uvx)
+    with pytest.raises(KitError, match="could not start"):
+        fetch._browser_get("http://x/")
