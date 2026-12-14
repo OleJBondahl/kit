@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from kit_cli.errors import KitError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from kit_cli.usagelib.prices import Row
 
@@ -51,21 +52,26 @@ def row_of(rec: dict[str, Any]) -> Row | None:
     ]
 
 
-def load(text: str, path: Path, number: int) -> dict[str, Any]:
-    """One transcript line as JSON; a cut-off or garbled line names its file and line number."""
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as error:
-        raise KitError(f"BAD TRANSCRIPT {path}:{number}: {error.msg}; remove that line or move the file out of the root") from error
-
-
-def parse_line(line: str, path: Path, number: int) -> Row | None:
-    return row_of(load(line, path, number)) if '"usage"' in line else None
-
-
-def parse_file(path: Path) -> list[Row]:
+def records(path: Path, bad: list[int], needle: str = "") -> Iterator[dict[str, Any]]:
+    """The JSON records of PATH whose line holds NEEDLE; a cut-off or garbled line is skipped and its number appended to BAD."""
     with path.open(encoding="utf-8", errors="replace") as fh:
-        return [r for number, line in enumerate(fh, 1) if (r := parse_line(line, path, number))]
+        for number, text in enumerate(fh, 1):
+            if needle in text:
+                try:
+                    yield json.loads(text)
+                except json.JSONDecodeError:
+                    bad.append(number)
+
+
+def warn(path: Path, bad: list[int]) -> None:
+    """One stderr line per file with skipped lines: the file, how many, and the first line number."""
+    if bad:
+        sys.stderr.write(f"skipped {len(bad)} unreadable line(s) in {path} (first at line {bad[0]})\n")
+
+
+def parse_file(path: Path) -> tuple[list[Row], list[int]]:
+    bad: list[int] = []
+    return [r for rec in records(path, bad, '"usage"') if (r := row_of(rec))], bad
 
 
 def dedupe(rows: Iterable[Row], since: float = 0.0) -> list[Row]:
@@ -91,7 +97,9 @@ def scan(root: Path, since: float, cache: Path) -> list[Row]:
             continue
         hit: dict[str, Any] = old.get(str(p)) or {}
         if (hit.get("size"), hit.get("mtime")) != (st.st_size, st.st_mtime):
-            hit = {"size": st.st_size, "mtime": st.st_mtime, "rows": parse_file(p)}
+            rows_of, bad = parse_file(p)
+            hit = {"size": st.st_size, "mtime": st.st_mtime, "rows": rows_of, "bad": bad}
+        warn(p, hit.get("bad", []))
         new[str(p)] = hit
         project = project_label(p.relative_to(root).parts[0])
         rows += [[*r, project] for r in hit["rows"]]

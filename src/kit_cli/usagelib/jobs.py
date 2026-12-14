@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from kit_cli.usagelib.prices import cost
-from kit_cli.usagelib.scan import dedupe, load, project_label, row_of
+from kit_cli.usagelib.scan import dedupe, project_label, records, row_of, warn
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,27 +52,27 @@ def trace_of(paths: list[Path]) -> Trace:
     uses: dict[str, float] = {}
     for path in paths:
         prev = None
-        with path.open(encoding="utf-8", errors="replace") as fh:
-            for number, text in enumerate(fh, 1):
-                rec = load(text, path, number)
-                if "timestamp" not in rec:
-                    continue
-                at = datetime.fromisoformat(rec["timestamp"]).timestamp()
-                out.stamps.append(at)
-                content = (rec.get("message") or {}).get("content")
-                blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
-                if rec.get("type") == "assistant":
-                    if prev is not None:
-                        out.model.append((prev, at))
-                    out.efforts.extend(filter(None, [rec.get("effort")]))
-                    out.rows.extend(filter(None, [row_of(rec)]))
-                    for b in blocks:
-                        if b.get("type") == "tool_use":
-                            uses.setdefault(b["id"], at)
-                            out.tools.add(b["id"])
-                elif rec.get("type") == "user":
-                    prev = at
-                    out.tool.extend((uses[b["tool_use_id"]], at) for b in blocks if b.get("type") == "tool_result" and b.get("tool_use_id") in uses)
+        bad: list[int] = []
+        for rec in records(path, bad):
+            if "timestamp" not in rec:
+                continue
+            at = datetime.fromisoformat(rec["timestamp"]).timestamp()
+            out.stamps.append(at)
+            content = (rec.get("message") or {}).get("content")
+            blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+            if rec.get("type") == "assistant":
+                if prev is not None:
+                    out.model.append((prev, at))
+                out.efforts.extend(filter(None, [rec.get("effort")]))
+                out.rows.extend(filter(None, [row_of(rec)]))
+                for b in blocks:
+                    if b.get("type") == "tool_use":
+                        uses.setdefault(b["id"], at)
+                        out.tools.add(b["id"])
+            elif rec.get("type") == "user":
+                prev = at
+                out.tool.extend((uses[b["tool_use_id"]], at) for b in blocks if b.get("type") == "tool_result" and b.get("tool_use_id") in uses)
+        warn(path, bad)
     return out
 
 

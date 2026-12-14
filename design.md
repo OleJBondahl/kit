@@ -127,4 +127,5 @@ the pct step per USD between anchors (a falling pct is a weekly reset and is lef
 (keyed on size and mtime). Both files live in `--state DIR`, default the repo's `state_dir`; in a linked worktree that is the worktree's own
 folder, so a caller that wants one anchor file passes `--state`. `--json` prints `{k, k_source, plan_now, windows, rows}`: `plan_now` is
 `{pct, anchor_pct, usd_since}` or null, `windows` is a list of `{label, usd, pts}` for `1h`, `6h`, `24h` and the `--since` text (a label can repeat), `rows` is `[epoch, project, usd]` per message.
+A cut-off or garbled transcript line (a live file ends in one) is skipped; one stderr line per file, `skipped N unreadable line(s) in FILE (first at line L)`, says so, and the numbers use every readable line.
 Exit codes: 2 for a bad `--since`, a NAME starting with "-" or no state directory; 1 for an unknown model or a missing transcripts folder.

@@ -8,7 +8,6 @@ import pytest
 
 from kit_cli import cli
 from kit_cli.config import Context
-from kit_cli.errors import KitError
 from kit_cli.usagelib import plan, scan
 from kit_cli.usagelib.jobs import trace_of
 from kit_cli.usagelib.prices import cost
@@ -227,12 +226,21 @@ def test_jobs_table_and_refusals(tmp_path, capsys):
         assert text in capsys.readouterr().err
 
 
-def test_a_garbled_line_names_its_file_and_line_in_both_readers(tmp_path):
-    f = write(tmp_path / "projects" / "s.jsonl", line("m1", 1), '{"usage": cut off\n')
-    with pytest.raises(KitError, match=r"BAD TRANSCRIPT .*s\.jsonl:2: .*remove that line"):
-        scan.scan(tmp_path / "projects", 0, tmp_path / "cache.json")
-    with pytest.raises(KitError, match=r"BAD TRANSCRIPT .*s\.jsonl:2"):
-        trace_of([f])
+def test_a_garbled_line_is_skipped_with_one_warning_per_file_in_both_readers(tmp_path, capsys):
+    root = tmp_path / "projects"
+    f = write(root / "s.jsonl", line("m1", 1_000_000), '{"usage": cut off\n', line("m2", 1_000_000), '{"usage": again\n')
+    assert (
+        cli.main(["usage", "plan", "--root", str(root), "--state", str(tmp_path / "st"), "--since", "9999d", "--json"], ctx=Context(cwd=tmp_path))
+        == 0
+    )
+    out, err = capsys.readouterr()
+    assert len(json.loads(out)["rows"]) == 2  # stdout stays clean JSON
+    assert err == f"skipped 2 unreadable line(s) in {f} (first at line 2)\n"
+    assert cli.main(["usage", "plan", "--root", str(root), "--state", str(tmp_path / "st")], ctx=Context(cwd=tmp_path)) == 0
+    assert f"skipped 2 unreadable line(s) in {f} (first at line 2)" in capsys.readouterr().err  # a cache hit warns too
+    g = write(tmp_path / "t.jsonl", line("m1", 1), "{\n")
+    assert len(trace_of([g]).rows) == 1
+    assert capsys.readouterr().err == f"skipped 1 unreadable line(s) in {g} (first at line 2)\n"
 
 
 def test_an_old_format_cache_is_dropped_and_the_new_one_is_written_whole(tmp_path):
