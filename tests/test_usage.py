@@ -1,0 +1,127 @@
+import json
+import os
+import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from kit_cli import cli
+from kit_cli.config import Context
+from kit_cli.usagelib import plan, scan
+from kit_cli.usagelib.prices import cost
+
+T0 = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+CODE = re.sub(r"[^A-Za-z0-9]", "-", str(Path.home() / "code")) + "-"
+OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
+
+
+def line(mid: str, out: int, *, model: str = SONNET, at: datetime = T0, **extra: int) -> str:
+    usage = {"input_tokens": 0, "output_tokens": out, "cache_read_input_tokens": 0, **extra}
+    rec = {"type": "assistant", "timestamp": at.isoformat(), "uuid": "u" + mid, "message": {"id": mid, "model": model, "usage": usage}}
+    return json.dumps(rec) + "\n"
+
+
+def write(path: Path, *lines: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(lines), encoding="utf-8")
+    return path
+
+
+def golden_root(tmp_path: Path) -> Path:
+    root = tmp_path / "projects"
+    mins = timedelta(minutes=1)
+    write(root / (CODE + "proj") / "s.jsonl", line("a", 1_000_000, model=OPUS, at=T0 + 30 * mins), line("a", 10, model=OPUS, at=T0 + 31 * mins))
+    write(
+        root / (CODE + "proj-wt-x") / "s.jsonl",
+        line("b", 3_000_000, model=OPUS, at=T0 + 90 * mins),
+        line("c", 500_000, input_tokens=200_000, cache_creation_input_tokens=40_000, at=T0 + 150 * mins),
+    )
+    return root
+
+
+ANCHORS = [{"time": (T0 + timedelta(minutes=m)).isoformat(), "pct": p} for m, p in ((0, 10.0), (60, 11.0), (120, 14.0))]
+GOLDEN = """k = 0.0500 %/USD, 100% = 2000 USD
+k: fitted over 2 windows, residuals [0.0, 0.0] pts
+plan now: 14.3% (anchor 14.0% + 6 USD since)
+last 1h: 6 USD = 0.3 pts
+last 6h: 86 USD = 4.3 pts
+last 24h: 86 USD = 4.3 pts
+last 1 day, 0:00:00: 86 USD = 4.3 pts"""  # the old `just usage` text on golden_root; only the reading hint differs
+
+
+def test_streamed_message_counts_once_with_its_max_output_across_folders(tmp_path):
+    root = tmp_path / "projects"
+    write(root / "a" / "s.jsonl", line("m1", 10), line("m1", 400), line("m1", 50))
+    write(root / "b" / "s.jsonl", line("m1", 100), line("m2", 100))
+    rows = scan.scan(root, 0, tmp_path / "cache.json")
+    assert sorted(r[7] for r in rows) == [100, 400]
+    assert cost(next(r for r in rows if r[7] == 400)) == pytest.approx(400 * 10 / 1e6)
+
+
+def test_plan_report_and_json_equal_the_old_script_on_the_same_fixture(tmp_path):
+    rows = scan.scan(golden_root(tmp_path), 0, tmp_path / "cache.json")
+    now, span = T0 + timedelta(hours=3), timedelta(hours=24)
+    summary = plan.summarize(rows, ANCHORS, now, span)
+    assert "\n".join(plan.report(summary, span)) == GOLDEN
+    assert summary["plan_now"]["usd_since"] == pytest.approx(sum(r[2] for r in summary["rows"] if r[0] >= T0.timestamp() + 7200))
+    assert summary["windows"][2]["usd"] == pytest.approx(sum(r[2] for r in summary["rows"]))
+    assert sorted(r[1] for r in summary["rows"]) == ["proj", "proj", "proj"]
+    assert "`kit usage plan --reading N`" in plan.report(plan.summarize(rows, [], now, span), span)[2]
+
+
+def run(tmp_path: Path, *args: str) -> int:
+    return cli.main(["usage", "plan", "--root", str(tmp_path / "projects"), "--state", str(tmp_path / "st"), *args], ctx=Context(cwd=tmp_path))
+
+
+def test_json_verb_with_a_reading_and_an_anchor_before_since_scans_back_to_it(tmp_path, capsys):
+    now = datetime.now(UTC)
+    write(tmp_path / "projects" / "-x" / "s.jsonl", line("a", 1_000_000, model=OPUS, at=now - timedelta(days=2)))
+    plan.add_anchor(tmp_path / "st" / "usage-anchors.toml", now - timedelta(days=3), 10.0)
+    plan.add_anchor(tmp_path / "st" / "usage-anchors.toml", now - timedelta(days=1), 11.0)
+    assert run(tmp_path, "--since", "1h", "--json", "--reading", "12") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["k_source"][0].startswith("k: fitted over 2 windows")
+    assert out["plan_now"]["anchor_pct"] == 12.0
+    assert list(out["windows"]) == ["1h", "6h", "24h"]
+    assert [r[1] for r in out["rows"]] == ["other"]
+
+
+@pytest.mark.parametrize(("args", "code", "text"), [(["--since", "3x"], 2, "BAD --since"), ([], 1, "UNKNOWN MODEL claude-new-9.*usage_prices.toml")])
+def test_refusals(tmp_path, capsys, args, code, text):
+    write(tmp_path / "projects" / "s.jsonl", line("m1", 1, model="claude-new-9", at=datetime.now(UTC)))
+    assert run(tmp_path, *args) == code
+    assert re.search(text, capsys.readouterr().err)
+
+
+def test_missing_root_and_no_repo_without_state(tmp_path, capsys):
+    assert run(tmp_path) == 1
+    assert "MISSING SOURCE" in capsys.readouterr().err
+    assert cli.main(["usage", "plan"], ctx=Context(cwd=tmp_path)) == 2
+    assert "--state DIR" in capsys.readouterr().err
+
+
+def test_cache_is_reused_on_an_unchanged_file_and_refreshed_on_a_changed_one(tmp_path, monkeypatch):
+    root, cache = tmp_path / "projects", tmp_path / "cache.json"
+    f = write(root / "s.jsonl", line("m1", 100))
+    assert len(scan.scan(root, 0, cache)) == 1
+    monkeypatch.setattr(scan, "parse_file", lambda _: pytest.fail("reparsed an unchanged file"))
+    assert len(scan.scan(root, 0, cache)) == 1
+    monkeypatch.undo()
+    stat = f.stat()
+    write(f, line("m1", 100), line("m2", 100))
+    os.utime(f, (stat.st_atime, stat.st_mtime))  # same mtime: only the size tells
+    assert len(scan.scan(root, 0, cache)) == 2
+
+
+def test_project_label_folds_worktrees_and_leaves_the_rest_other():
+    assert [scan.project_label(CODE + s) for s in ("proj", "proj-wt-x", "proj-wt", "acme-dev-wt-a-b")] == ["proj", "proj", "proj", "acme-dev"]
+    assert scan.project_label("-elsewhere-proj") == "other"
+
+
+def test_calibration_leaves_a_weekly_reset_pair_out_of_the_fit():
+    row = lambda m: [str(m), (T0 + timedelta(minutes=m)).timestamp(), OPUS, 0, 0, 0, 0, 1_000_000, []]  # noqa: E731 -- one-line fixture
+    anchors = [{"time": (T0 + timedelta(minutes=m)).isoformat(), "pct": p} for m, p in ((0, 10.0), (60, 11.0), (120, 0.0))]
+    k, _ = plan.fit_k(anchors, [row(30), row(90)])
+    assert k == pytest.approx(0.05)
+    assert plan.calibrate([row(30)], anchors[1:], T0.timestamp() + 7200)[0] == plan.DEFAULT_K
