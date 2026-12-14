@@ -221,3 +221,28 @@ def test_a_refusal_is_retried_once_browser_like(site, tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", no_uvx)
     with pytest.raises(KitError, match="could not start"):
         fetch._browser_get("http://x/")
+
+
+def test_the_retry_times_out_or_is_too_large_without_a_second_try(monkeypatch):
+    monkeypatch.undo()
+    seen = []
+
+    def slow(argv, **kwargs):
+        seen.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    with pytest.raises(KitError, match="took more than"):
+        fetch._browser_get("http://x/")
+    assert seen == [fetch.RETRY_TIMEOUT]
+    monkeypatch.setattr(fetch, "MAX_RETRY_BYTES", 3)
+
+    def big(argv, **_):
+        from pathlib import Path
+
+        Path(argv[-1]).write_bytes(b"four")
+        return subprocess.CompletedProcess(argv, 0, "200\thttp://x/f\ttext/html\n", "")
+
+    monkeypatch.setattr(subprocess, "run", big)
+    with pytest.raises(KitError, match="larger than"):
+        fetch._browser_get("http://x/")

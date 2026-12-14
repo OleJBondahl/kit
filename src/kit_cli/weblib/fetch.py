@@ -21,6 +21,8 @@ NOT_FOUND = 21
 UNREACHABLE = 22
 TIMEOUT = 60
 REDIRECT = 300  # urllib follows redirects, so anything from here up is a failure
+RETRY_TIMEOUT = 180  # seconds; the first uvx start may install curl_cffi
+MAX_RETRY_BYTES = 200_000_000  # the most the retry's body may be, read back into memory
 CURL_CFFI = "curl_cffi==0.17.1"
 SCRIPT = Path(__file__).parent / "impersonate.py"
 AGENT = f"kit-web/{__version__}"  # the first try names itself; only the one retry is browser-like
@@ -66,13 +68,17 @@ def _browser_get(url: str) -> Reply:
         out = Path(folder) / "body"
         argv = ["uvx", "--with", CURL_CFFI, "python", str(SCRIPT), url, str(out)]
         try:
-            done = subprocess.run(argv, text=True, capture_output=True, check=False)
+            done = subprocess.run(argv, text=True, capture_output=True, check=False, timeout=RETRY_TIMEOUT)
+        except subprocess.TimeoutExpired as error:
+            raise failure(UNREACHABLE, f"{url}: the browser-like retry took more than {RETRY_TIMEOUT} s") from error
         except OSError as error:
             raise failure(UNREACHABLE, f"{url}: the browser-like retry could not start ({error})") from error
         if done.returncode != 0:
             last = done.stderr.strip().splitlines()[-1:] or ["the retry failed"]
             raise failure(UNREACHABLE, f"{url}: {last[0]}")
         status, final_url, content_type = done.stdout.strip().splitlines()[-1].split("\t")
+        if out.stat().st_size > MAX_RETRY_BYTES:
+            raise failure(BLOCKED, f"{url}: the retry's answer is larger than {MAX_RETRY_BYTES} bytes")
         return Reply(int(status), final_url, content_type, out.read_bytes())
 
 
