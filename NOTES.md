@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.4.0
+
+- `kit web`: the judge refuses an empty 200 response (exit 20).
+- `kit web get`: after a urllib 401 or 403 it retries once through a `uvx --with curl_cffi==0.17.1` subprocess (180 s timeout, 200 MB body cap); GET only, never for `parts.search`.
+- `kit web render`: the click loop no longer needs an exact match and stops when the page did not grow; new `--headless`.
+- `docs/web-fetching.md`: a pacing rule; the "no disguised clients" and "no repeated retries" wording is removed.
+
 ## 0.3.1
 
 - `kit dash`: a `[[dash.panels]]` row may set `format = "md"` to render its output as Markdown (headings, pipe tables, bullets, fences, code, bold); `format` is `"text"` or `"md"`.
