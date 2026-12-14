@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.5.0
 
 - `kit usage jobs`: one row per subagent job and workflow run (`--sessions` adds main sessions) with tokens, USD, wall time, tool calls and model and tool time shares; runs anywhere.
 - `kit usage plan`: the plan % estimate from transcript tokens at API prices, calibrated by `--reading N`; `--json` for tools.
