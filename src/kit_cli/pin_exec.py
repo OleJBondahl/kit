@@ -17,7 +17,17 @@ if TYPE_CHECKING:
 
 GUARD = "KIT_PINNED"
 PIN_SOURCE = "git+https://github.com/OleJBondahl/kit@v{version}"  # the one place to switch to PyPI: `kit-cli=={version}`
-RUN_ANYWHERE = (("pin", "set"), ("git", "show"), ("git", "contains"), ("wait",), ("proc", "stop"), ("hook", "deny"), ("web",), ("dash",))
+RUN_ANYWHERE = (
+    ("pin", "set"),
+    ("git", "show"),
+    ("git", "contains"),
+    ("wait",),
+    ("proc", "stop"),
+    ("hook", "deny"),
+    ("web",),
+    ("dash",),
+    ("usage", "jobs"),
+)
 
 
 def default_runner(argv: list[str], env: Mapping[str, str], *, capture: bool) -> tuple[int, str]:

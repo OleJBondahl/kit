@@ -1,0 +1,18 @@
+# Published API prices, USD per million tokens. Source: https://platform.claude.com/docs/en/about-claude/pricing (read 2026-12-03; the page has no date).
+# The page lists display names only; ids are matched to names.
+# Columns: input, cache_write_5m, cache_write_1h, cache_read, output.
+[models]
+"claude-fable-5-2"  = [8.0, 10.0, 16.0, 0.20, 40.0]
+"claude-fable-5-1"  = [10.0, 12.5, 20.0, 0.25, 50.0]
+"claude-opus-5-5"   = [4.0, 5.0, 8.0, 0.20, 20.0]
+"claude-sonnet-5-5" = [2.0, 2.5, 4.0, 0.10, 10.0]
+# Haiku 5.5 is priced per request by prompt length (input + cache reads + cache writes).
+"claude-haiku-5-5"  = [0.10, 0.125, 0.20, 0.01, 0.50]
+"claude-haiku-5-5-over-100k" = [0.50, 0.625, 1.0, 0.05, 2.50]
+# Harness-inserted messages (no API call, zero usage) carry this model name; they cost nothing.
+"<synthetic>" = [0.0, 0.0, 0.0, 0.0, 0.0]
+[notes]
+haiku_long_prompt_tokens = 100000
+us_inference_geo_multiplier = 1.1
+batch_discount = 0.5
+thinking_tokens = "the page does not say; output_tokens are priced as output"

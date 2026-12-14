@@ -25,7 +25,7 @@ first failure; `{log}` is substituted), `land` (`pre_gate`, `regen`, `golden`), 
 `~/.config/kit/config.toml` (or `$XDG_CONFIG_HOME/kit/config.toml`): per-user values: `[guards]`, `[sync]`, `repos` (the pin list).
 
 A repo without `.kit.toml` gets exit 2 naming the file from every verb that needs state. These run anywhere: `git show`,
-`git contains`, `wait`, `proc stop`, `hook deny`, `wt retire --branch`, `dash`.
+`git contains`, `wait`, `proc stop`, `hook deny`, `wt retire --branch`, `dash`, `usage jobs`.
 
 ## Exit codes
 
@@ -106,3 +106,25 @@ exists. `[dash] panels` adds shell commands. A panel reruns when its last result
 after another, each under a 60 s timeout. A failing or timed-out panel (code 124) shows its exit code and stderr tail. Output that
 is a JSON list of objects renders as a table, anything else as preformatted text; a panel with `format = "md"` renders its output as Markdown instead (headings, pipe tables, bullets, fences, `code`, bold; no links or raw HTML). All output is HTML-escaped. The page refreshes
 itself with a meta tag at the same interval. Panel titles must be unique. Only `/` is served (other paths get 404) and only for a `localhost` or `127.0.0.1` Host header (else 403).
+
+## Usage
+
+`kit usage jobs [--since 24h] [--project NAME] [--sessions] [--json] [--root DIR]` reads the Claude Code transcripts under `--root` (default
+`~/.claude/projects`) and prints one row per `subagents/agent-*.jsonl` (named by its `.meta.json`: `agentType`, `description`, `effort`) and
+one per workflow run folder (`subagents/workflows/wf_*`, its agents summed, wall from the run record when there is one). `--sessions` adds
+one row per top-level session file (its own tokens only). A job is in when its last line is within `--since`. `--project` is the label of
+the project folder: the `~/code/<name>` part of its slug with a `-wt` worktree folded into its repo, else `other`. Columns: start, project,
+parent session, type, description, model (most USD), effort (meta, else the most common `effort` of its lines), input, cache write, cache read,
+output, USD, wall, tool calls, model% and tool%. `--json` gives a list of objects (start in ISO UTC, wall in seconds). Cost is priced once
+per message id (a streamed message repeats; the max output counts) from `usage_prices.toml`, package data; an unknown model exits 1.
+Time: a tool interval runs from the line holding a `tool_use` to the line holding its `tool_result`, a model interval from the previous user
+line to an assistant line. Tool time is the union of the first set; model time is the union of both minus the tool time, so the shares add up to at most 100.
+It runs anywhere.
+
+`kit usage plan [--since 24h] [--reading N] [--json] [--state DIR] [--root DIR]` estimates the plan % from priced tokens of every project.
+`--reading N` records the % read now as an anchor in `usage-anchors.toml`; k (plan % per USD) is the least-squares fit through the origin of
+the pct step per USD between anchors (a falling pct is a weekly reset and is left out). Parsed rows are cached per file in `usage-cache.json`
+(keyed on size and mtime). Both files live in `--state DIR`, default the repo's `state_dir`; in a linked worktree that is the worktree's own
+folder, so a caller that wants one anchor file passes `--state`. `--json` prints `{k, k_source, plan_now, windows, rows}`: `plan_now` is
+`{pct, anchor_pct, usd_since}` or null, `windows` is a list of `{label, usd, pts}` for `1h`, `6h`, `24h` and the `--since` text (a label can repeat), `rows` is `[epoch, project, usd]` per message.
+Exit codes: 2 for a bad `--since`, a NAME starting with "-" or no state directory; 1 for an unknown model or a missing transcripts folder.
