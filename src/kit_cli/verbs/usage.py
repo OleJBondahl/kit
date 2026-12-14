@@ -57,7 +57,7 @@ def _plan_run(args: argparse.Namespace, ctx: Context) -> int:
         anchors = plan.load_anchors(state / "usage-anchors.toml")
     summary = plan.summarize(rows, anchors, now, span)
     if args.json:
-        summary["windows"] = dict(zip((*LABELS, args.since), summary["windows"], strict=True))
+        summary["windows"] = [{"label": label, **w} for label, w in zip((*LABELS, args.since), summary["windows"], strict=True)]
         sys.stdout.write(json.dumps(summary) + "\n")
     else:
         sys.stdout.write("\n".join(plan.report(summary, span)) + "\n")

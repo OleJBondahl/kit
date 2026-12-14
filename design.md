@@ -126,5 +126,5 @@ It runs anywhere.
 the pct step per USD between anchors (a falling pct is a weekly reset and is left out). Parsed rows are cached per file in `usage-cache.json`
 (keyed on size and mtime). Both files live in `--state DIR`, default the repo's `state_dir`; in a linked worktree that is the worktree's own
 folder, so a caller that wants one anchor file passes `--state`. `--json` prints `{k, k_source, plan_now, windows, rows}`: `plan_now` is
-`{pct, anchor_pct, usd_since}` or null, `windows` maps `1h`, `6h`, `24h` and the `--since` text to `{usd, pts}`, `rows` is `[epoch, project, usd]` per message.
+`{pct, anchor_pct, usd_since}` or null, `windows` is a list of `{label, usd, pts}` for `1h`, `6h`, `24h` and the `--since` text (a label can repeat), `rows` is `[epoch, project, usd]` per message.
 Exit codes: 2 for a bad `--since`, a NAME starting with "-" or no state directory; 1 for an unknown model or a missing transcripts folder.

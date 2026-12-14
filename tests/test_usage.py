@@ -83,7 +83,7 @@ def test_json_verb_with_a_reading_and_an_anchor_before_since_scans_back_to_it(tm
     out = json.loads(capsys.readouterr().out)
     assert out["k_source"][0].startswith("k: fitted over 2 windows")
     assert out["plan_now"]["anchor_pct"] == 12.0
-    assert list(out["windows"]) == ["1h", "6h", "24h"]
+    assert [w["label"] for w in out["windows"]] == ["1h", "6h", "24h", "1h"]
     assert [r[1] for r in out["rows"]] == ["other"]
 
 
