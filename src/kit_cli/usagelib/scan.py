@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from kit_cli.usagelib.prices import Row
 
-CACHE_VERSION = 1  # bump when the cached row shape changes; an older cache is dropped and rebuilt
+CACHE_VERSION = 2  # bump when the cached row shape changes; an older cache is dropped and rebuilt
 OTHER = "other"  # the label of every folder outside ~/code
 WORKTREE = re.compile(r"-wt(?:-|$)")
 
