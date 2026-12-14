@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.3.0
+
+- `kit dash`: a localhost dashboard of the repo (worktrees, origin/main log, state log, project panels from `.kit.toml [dash]`); first free port from 8765, run-anywhere (no pin re-exec), refreshes every few minutes; refuses a foreign Host header.
+
 ## 0.2.0
 
 - `kit web get|render|part`: fetch files, JavaScript pages and distributor part data; guideline in `docs/web-fetching.md`. New exit codes 20, 21, 22.

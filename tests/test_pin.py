@@ -19,11 +19,11 @@ def commit_all(repo):
 def test_pin_set_commits_on_branch(repo, capsys) -> None:
     (repo / ".kit.toml").write_text('kit = "0.1.2"\n# keep\ngate = "just ci"\n')
     commit_all(repo)
-    assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == 0
-    assert "kit-pin-0.2.0" in capsys.readouterr().out
-    assert (repo / ".kit.toml").read_text() == 'kit = "0.2.0"\n# keep\ngate = "just ci"\n'
-    log = subprocess.run(["git", "log", "-1", "--format=%s", "kit-pin-0.2.0"], cwd=repo, capture_output=True, text=True, check=True)
-    assert log.stdout.strip() == "kit 0.2.0"
+    assert cli.main(["pin", "set", "0.3.0", str(repo)], ctx=ctx_of(repo)) == 0
+    assert "kit-pin-0.3.0" in capsys.readouterr().out
+    assert (repo / ".kit.toml").read_text() == 'kit = "0.3.0"\n# keep\ngate = "just ci"\n'
+    log = subprocess.run(["git", "log", "-1", "--format=%s", "kit-pin-0.3.0"], cwd=repo, capture_output=True, text=True, check=True)
+    assert log.stdout.strip() == "kit 0.3.0"
 
 
 def test_pin_set_creates_key_and_uses_machine_repos(repo) -> None:
@@ -37,15 +37,15 @@ def test_pin_set_creates_key_and_uses_machine_repos(repo) -> None:
 
 
 def test_pin_set_refuses_dirty_and_existing_branch(repo) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.2.0"\n')
-    assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == REFUSED
+    (repo / ".kit.toml").write_text('kit = "0.3.0"\n')
+    assert cli.main(["pin", "set", "0.3.0", str(repo)], ctx=ctx_of(repo)) == REFUSED
     commit_all(repo)
-    subprocess.run(["git", "branch", "kit-pin-0.2.0"], cwd=repo, check=True)
-    assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == REFUSED
+    subprocess.run(["git", "branch", "kit-pin-0.3.0"], cwd=repo, check=True)
+    assert cli.main(["pin", "set", "0.3.0", str(repo)], ctx=ctx_of(repo)) == REFUSED
 
 
 def test_pin_set_dash_refused(repo) -> None:
-    assert cli.main(["pin", "set", "0.2.0", "--", "-x"], ctx=ctx_of(repo)) == USAGE
+    assert cli.main(["pin", "set", "0.3.0", "--", "-x"], ctx=ctx_of(repo)) == USAGE
 
 
 class Fake:
@@ -63,7 +63,7 @@ def pinned(repo, monkeypatch):
     (repo / ".kit.toml").write_text('kit = "0.1.0"\n')
     fake = Fake()
     monkeypatch.setattr(pin_exec, "runner", fake)
-    monkeypatch.setattr(pin_exec, "__version__", "0.2.0")
+    monkeypatch.setattr(pin_exec, "__version__", "0.3.0")
     return repo, fake
 
 
@@ -98,7 +98,7 @@ def test_run_anywhere_verbs_not_reexeced(pinned) -> None:
 
 def test_pin_set_is_never_reexeced(pinned) -> None:
     repo, fake = pinned
-    assert pin_exec.maybe_reexec(["pin", "set", "0.2.0"], repo, {}) is None
+    assert pin_exec.maybe_reexec(["pin", "set", "0.3.0"], repo, {}) is None
     assert not fake.calls
 
 
@@ -133,7 +133,7 @@ def test_pin_of_ignores_an_unreadable_or_non_string_pin(repo) -> None:
 
 
 def test_pin_set_creates_an_absent_kit_toml(repo) -> None:
-    assert cli.main(["pin", "set", "0.2.0", str(repo)], ctx=ctx_of(repo)) == 0
-    assert (repo / ".kit.toml").read_text() == 'kit = "0.2.0"\n'
-    files = subprocess.run(["git", "show", "--name-only", "--format=", "kit-pin-0.2.0"], cwd=repo, capture_output=True, text=True, check=True)
+    assert cli.main(["pin", "set", "0.3.0", str(repo)], ctx=ctx_of(repo)) == 0
+    assert (repo / ".kit.toml").read_text() == 'kit = "0.3.0"\n'
+    files = subprocess.run(["git", "show", "--name-only", "--format=", "kit-pin-0.3.0"], cwd=repo, capture_output=True, text=True, check=True)
     assert files.stdout.strip() == ".kit.toml"

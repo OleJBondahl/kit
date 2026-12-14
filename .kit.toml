@@ -1,2 +1,2 @@
-kit = '0.2.0'
+kit = '0.3.0'
 state_dir = '.kit-state'
