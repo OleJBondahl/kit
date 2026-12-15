@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 
 import pytest
 from landenv import PRE_GATE, STATE, Env, git, make_env
@@ -361,3 +363,60 @@ def test_run_in_a_linked_worktree_is_refused(env: Env) -> None:
     done = env.kit("land", "run", "--gate", env.gate, "r/a", str(env.root / "l.log"), cwd=wt)
     assert done.returncode == 1
     assert "linked worktree" in done.stdout
+
+
+def claim_gate(env: Env, code: int = 0) -> str:
+    """A gate that records the claim files and KIT_LAND_CLAIM it sees, then exits CODE."""
+    seen = env.root / "claim-seen"
+    claims = env.primary / STATE / "land-claims"
+    return f"sh -c 'echo \"$KIT_LAND_CLAIM\" >> {seen}; cat {claims}/*.json >> {seen}; exit {code}'"
+
+
+def claim_dir(env: Env) -> list[str]:
+    folder = env.primary / STATE / "land-claims"
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
+def test_gate_sees_its_claim_file_and_variable(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    done = env.land("r/a", gate=False, extra=("--gate", claim_gate(env)))
+    assert done.returncode == 0, done.stdout
+    pid, body = (env.root / "claim-seen").read_text().split("\n", 1)
+    claim = json.loads(body)
+    assert claim["pid"] == int(pid) == os.getpid()
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", claim["started_at"])
+    assert claim_dir(env) == []
+
+
+def test_red_gate_removes_the_claim(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    done = env.land("r/a", gate=False, extra=("--gate", claim_gate(env, 4)))
+    assert done.returncode == 4, done.stdout
+    assert (env.root / "claim-seen").read_text().splitlines()[0] == str(os.getpid())
+    assert claim_dir(env) == []
+
+
+def test_not_run_gate_removes_the_claim(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    done = env.land("r/a", gate=False, extra=("--gate", claim_gate(env, 75)))
+    assert done.returncode == 7, done.stdout
+    assert (env.root / "claim-seen").exists()
+    assert claim_dir(env) == []
+
+
+def test_recorded_green_tree_writes_no_claim(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    assert env.land("r/a", gate=False, extra=("--gate", claim_gate(env, 4))).returncode == 4
+    (env.primary / STATE / "land-claims").rmdir()
+    tree = git(env.root / "wt" / "a", "rev-parse", "HEAD^{tree}")
+    record = {"tree": tree, "worktree": "wt", "time": "t", "log": "l"}
+    (env.primary / STATE / "gate-passed.jsonl").write_text(json.dumps(record) + "\n")
+    done = env.land("r/a", gate=False, extra=("--gate", claim_gate(env, 4)))
+    assert "GATE skipped" in done.stdout
+    assert not (env.primary / STATE / "land-claims").exists()
+
+
+def test_pre_gate_does_not_see_the_claim_variable(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    assert env.land("r/a").returncode == 0
+    assert (env.root / "pregate-env").read_text().split() == ["unset"]
