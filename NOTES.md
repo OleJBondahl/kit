@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.1
+
+- `kit web render`: the profile lock is created atomically (two runs started together cannot both pass); a stale lock is taken over only if unchanged.
+- Click texts take `::exact` (whole text) and `::last` (last match), e.g. `--click-once "Accessories::exact::last"`; the Harting recipe uses them.
+- `--capture-json`: a rerun removes the `NNN-*.json` files an earlier run left in the `FILE-json` folder, and nothing else.
+
 ## 0.6.0
 
 - `kit web render`: ordered steps `--click-once`, `--load-more` (until gone, bounded by `--max-clicks` and `--step-seconds`), `--press KEY` beside `--click`.
