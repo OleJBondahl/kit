@@ -8,6 +8,7 @@ import shlex
 import subprocess
 from typing import TYPE_CHECKING
 
+from kit_cli.landlib.claim import claimed
 from kit_cli.landlib.gitops import git
 from kit_cli.landlib.stop import Opts, say, stop
 
@@ -67,22 +68,22 @@ def fresh_log(log: Path) -> Path:
     return candidate
 
 
-def run_gate(gates: list[str], log: Path, cwd: Path) -> tuple[int, str]:
+def run_gate(gates: list[str], log: Path, cwd: Path, env: dict[str, str]) -> tuple[int, str]:
     """Run the gates in order, stopping at the first failure; return (exit code, the text to scan).
 
     A "{log}" gate is run as-is (it writes LOG itself) and its stdout+stderr is scanned; any other gate
     has stdout+stderr appended to LOG, whose contents are scanned. LOG skips shlex: "{log}" is
-    substituted per token after the split.
+    substituted per token after the split. ENV is the gate commands' environment.
     """
     output, code = "", 0
     for index, gate in enumerate(gates):
         tokens = [token.replace("{log}", str(log)) for token in shlex.split(gate)]
         if "{log}" in gate:
-            done = subprocess.run(tokens, cwd=cwd, capture_output=True, text=True, check=False)
+            done = subprocess.run(tokens, cwd=cwd, env=env, capture_output=True, text=True, check=False)
             output += done.stdout + done.stderr
         else:
             with log.open("wb" if index == 0 else "ab") as sink:
-                done = subprocess.run(tokens, cwd=cwd, stdout=sink, stderr=subprocess.STDOUT, check=False)
+                done = subprocess.run(tokens, cwd=cwd, env=env, stdout=sink, stderr=subprocess.STDOUT, check=False)
             output = log.read_text(encoding="utf-8", errors="replace")
         code = done.returncode
         if code:
@@ -106,7 +107,8 @@ def gate_tree(opts: Opts, primary: Path, wt: Path, log: Path) -> None:
         say(f"GATE skipped: tree {tree} passed at {prior.get('worktree')} {prior.get('time')} ({prior.get('log')})")
         return
     log = fresh_log(log)
-    code, output = run_gate(opts.gates, log, wt)
+    with claimed(primary, opts.state) as env:
+        code, output = run_gate(opts.gates, log, wt, env)
     log_file = wt / log
     log_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.is_file() else ""
     if code not in (0, *NOT_RUN) and cloud_gate_without_verdict(output if VERDICT in output else log_text):
