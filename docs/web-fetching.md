@@ -9,6 +9,11 @@ For agents that need datasheets, catalogs, drawings or product data.
 3. **A part number:** `kit web part NUMBER` gives maker, key data and datasheet links as JSON.
 4. **A file or plain page:** `kit web get URL FILE`. On a 401 or 403 it retries once with a browser-like client (a `uvx` start, about a second).
 5. **A JavaScript page** (empty text, "Load more"): `kit web render URL page.txt --click "Load more"`.
+   Clicks run in the order written: `--click-once TEXT` (a tab or group label), `--load-more TEXT` (until it is gone; bounded by
+   `--max-clicks` and `--step-seconds`), `--click TEXT` (again while the page grows), `--press Escape` (closes an overlay).
+   `--capture-json PART` saves the page's own JSON answers whose URL contains PART, one file each, beside the output file.
+   `--urls LIST OUTDIR` renders a file of URLs one at a time, `--delay` seconds apart (default 8). One `render` runs at a time:
+   a second one is refused while the first holds the browser profile.
 6. **Still refused:** try another copy. Then ask the user for a manual download, naming the address, the file and why.
 
 ## Rules
@@ -23,6 +28,24 @@ For agents that need datasheets, catalogs, drawings or product data.
 - **Be sparing:** `render` opens a window on the user's screen (`--headless` opens none, and some sites refuse that), and the APIs have daily limits.
 - **Reading PDFs:** convert them to text first (a document converter, or `pdftotext -layout`); do not read raw PDF bytes.
 - **API terms:** an API answer is for the task at hand. Do not collect API answers into a database.
+
+## Recipe: Harting article page
+
+The maker's article page lists matching products (hoods, housings, inserts, accessories) by group, and the page loads each group
+as JSON only after a click. The text alone gives only the counts. For the article URL form `https://www.harting.com/en-GB/p/ARTICLE`:
+
+```
+kit web render https://www.harting.com/en-GB/p/ARTICLE page.txt --wait 12 --capture-json matching-products \
+  --click "Accept all" --click-once "Matching products" \
+  --click-once "Combinables" --load-more "Load more" --press Escape \
+  --click-once "Accessories" --load-more "Load more" --press Escape
+```
+
+- Read the group names from the counts in a first run (`page.txt`); they differ per article. Repeat the `--click-once` / `--load-more` / `--press Escape` triple per group.
+- The cookie banner is accepted with `--click "Accept all"` (it is a button on the page, not a captcha).
+- Each answer is a JSON file in `page-json/`: `products[]` with `formattedProductCode`, `name`, `description`.
+- Politeness: about 10 requests and a minute per article. For several articles put the URLs in a file and use `--urls`, never parallel runs; a site that blocks is left for the day.
+- Never CADENAS PARTcommunity or any hub whose terms ban automation.
 
 ## Exit codes
 

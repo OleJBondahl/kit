@@ -174,7 +174,8 @@ def test_render_passes_headless_by_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(web, "run_browser", lambda argv, env=None: (seen.append(env), inner(argv))[1])
     assert run(tmp_path, "render", "http://x/", "a.txt") == 0
     assert run(tmp_path, "render", "http://x/", "b.txt", "--headless") == 0
-    assert seen == [None, {"KIT_RENDER_HEADLESS": "1"}]
+    assert "KIT_RENDER_HEADLESS" not in seen[0]
+    assert seen[1]["KIT_RENDER_HEADLESS"] == "1"
 
 
 def test_a_refusal_is_retried_once_browser_like(site, tmp_path, monkeypatch):

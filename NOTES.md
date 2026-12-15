@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.6.0
+
+- `kit web render`: ordered steps `--click-once`, `--load-more` (until gone, bounded by `--max-clicks` and `--step-seconds`), `--press KEY` beside `--click`.
+- `kit web render --capture-json PART`: saves the page's JSON responses whose URL contains PART, one numbered file each.
+- `kit web render --urls LIST OUTDIR`: one URL at a time with `--delay` seconds between; a second concurrent render is refused (profile lock, exit 1).
+- `docs/web-fetching.md`: a recipe for a maker article page with grouped, click-loaded JSON.
+
 ## 0.5.2
 
 - `kit land run` writes a land claim file while its gate commands run, and gives them `KIT_LAND_CLAIM=<pid>`; a reader treats a dead pid or an old claim as stale.
