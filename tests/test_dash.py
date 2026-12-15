@@ -18,7 +18,7 @@ def _once(repo: Path, *args: str) -> int:
 
 
 def _panels(repo: Path, *panels: str) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.5.1"\n' + "".join(f"[[dash.panels]]\n{p}\n" for p in panels))
+    (repo / ".kit.toml").write_text('kit = "0.5.2"\n' + "".join(f"[[dash.panels]]\n{p}\n" for p in panels))
 
 
 def test_once_without_kit_toml_shows_the_git_panels(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -40,7 +40,7 @@ def test_worktree_row_has_branch_subject_and_ahead(repo: Path) -> None:
 
 
 def test_state_log_panel_reads_the_log_section_only(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.5.1"\n')
+    (repo / ".kit.toml").write_text('kit = "0.5.2"\n')
     state = repo / ".kit-state"
     state.mkdir()
     (state / "ORCHESTRATOR-STATE.md").write_text("# s\nintro-line\n## LOG (newest first)\n- newest\n- older\n## Other\ntail-line\n")

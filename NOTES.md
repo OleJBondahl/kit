@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.5.2
+
+- `kit land run` writes a land claim file while its gate commands run, and gives them `KIT_LAND_CLAIM=<pid>`; a reader treats a dead pid or an old claim as stale.
+
 ## 0.5.1
 
 - `kit usage plan` and `kit usage jobs` skip a cut-off or garbled transcript line instead of failing; one stderr line per file names it, the count skipped and the first line number. Exit stays 0 and `--json` stdout stays clean.
