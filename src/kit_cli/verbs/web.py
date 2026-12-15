@@ -58,7 +58,7 @@ def _render_setup(parser: argparse.ArgumentParser) -> None:
     )
     parser.set_defaults(steps=[])
     for flag, kind, text in [
-        ("--click", "click", "click this text again while the page grows, e.g. 'Load more'"),
+        ("--click", "click", "click this text again while the page grows, e.g. 'Load more' (TEXT::exact::last: see docs)"),
         ("--click-once", "click-once", "click this text once (a tab or a group label)"),
         ("--load-more", "load-more", "click this text until it is gone (see --max-clicks, --step-seconds)"),
         ("--press", "press", "press a key, e.g. Escape to close an overlay"),
@@ -86,7 +86,9 @@ def _render_one(args: argparse.Namespace, url: str, dest: Path, profile: Path) -
     if args.headless:
         env["KIT_RENDER_HEADLESS"] = "1"
     if args.capture_json:
-        env |= {"KIT_RENDER_CAPTURE": args.capture_json, "KIT_RENDER_CAPTURE_DIR": str(dest.with_name(f"{dest.stem}-json"))}
+        folder = dest.with_name(f"{dest.stem}-json")
+        clicks.clear_capture(folder)
+        env |= {"KIT_RENDER_CAPTURE": args.capture_json, "KIT_RENDER_CAPTURE_DIR": str(folder)}
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / f"page{dest.suffix}"
         argv = ["uvx", "--from", PLAYWRIGHT, "python", str(SCRIPT), url, str(out), str(profile), str(args.wait), *args.steps]

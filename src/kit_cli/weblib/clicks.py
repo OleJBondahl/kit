@@ -24,7 +24,10 @@ def should_continue(before_len: int, after_len: int, done: int, *, visible: bool
 
 
 def _first(page: Any, text: str) -> Any:  # noqa: ANN401 -- a playwright page, or a test's fake
-    return page.get_by_text(text, exact=False).first
+    """The element for `LABEL`, `LABEL::exact` (the whole text), `LABEL::last` (the last match) or both, in either order."""
+    label, *options = text.split("::")
+    found = page.get_by_text(label, exact="exact" in options)
+    return found.last if "last" in options else found.first
 
 
 def click_while_growing(page: Any, text: str) -> None:  # noqa: ANN401
@@ -83,6 +86,12 @@ def capture_name(order: int, url: str) -> str:
     tail = "/".join(path.split("/")[1:][-3:]) or path
     safe = re.sub(r"[^A-Za-z0-9]+", "-", tail).strip("-").lower()[:80] or "response"
     return f"{order:03d}-{safe}.json"
+
+
+def clear_capture(folder: Path) -> None:
+    """Remove the `NNN-*.json` files an earlier run wrote there, so a shorter rerun leaves no stale ones."""
+    for old in folder.glob("[0-9][0-9][0-9]-*.json"):
+        old.unlink()
 
 
 class Capture:

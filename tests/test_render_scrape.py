@@ -4,6 +4,7 @@ import pytest
 
 from kit_cli import cli
 from kit_cli.config import Context
+from kit_cli.errors import KitError
 from kit_cli.verbs import web
 from kit_cli.weblib import clicks, lock
 
@@ -14,6 +15,12 @@ class Loc:
 
     @property
     def first(self):
+        self.page.pick = "first"
+        return self
+
+    @property
+    def last(self):
+        self.page.pick = "last"
         return self
 
     def is_visible(self):
@@ -35,8 +42,11 @@ class Keys:
 class FakePage:
     def __init__(self, **visible):
         self.visible, self.log, self.keyboard = visible, [], Keys(self)
+        self.asked: tuple[str, bool] | None = None
+        self.pick = ""
 
     def get_by_text(self, text, *, exact):
+        self.asked = (text, exact)
         return Loc(self, text)
 
     def inner_text(self, selector):
@@ -51,6 +61,18 @@ def test_click_once_clicks_one_time_and_skips_a_missing_label():
     clicks.run_step(page, "click-once=Tab")
     clicks.run_step(page, "click-once=Absent")
     assert page.log == [("click", "Tab")]
+
+
+def test_exact_and_last_options_pick_the_whole_text_and_the_last_match():
+    page = FakePage(Tab=2)
+    clicks.run_step(page, "click-once=Tab")
+    assert (page.asked, page.pick) == (("Tab", False), "first")  # default unchanged
+    page = FakePage(Tab=2)
+    clicks.run_step(page, "click-once=Tab::exact::last")
+    assert (page.asked, page.pick, page.log) == (("Tab", True), "last", [("click", "Tab")])
+    page = FakePage(Tab=2)
+    clicks.run_step(page, "click-once=Tab::last")
+    assert (page.asked, page.pick) == (("Tab", False), "last")
 
 
 def test_load_more_runs_until_gone_and_is_bounded():
@@ -140,6 +162,17 @@ def test_steps_keep_the_written_order_and_capture_goes_by_environment(monkeypatc
     assert env["KIT_RENDER_CAPTURE_DIR"] == str(tmp_path / "a-json")
 
 
+def test_a_rerun_clears_the_capture_files_of_the_earlier_run(monkeypatch, tmp_path):
+    seen = []
+    fake(monkeypatch, seen)
+    old = tmp_path / "a-json"
+    old.mkdir()
+    (old / "007-old.json").write_text("{}")
+    (old / "notes.txt").write_text("mine")
+    assert run(tmp_path, "render", "http://x/p", "a.txt", "--capture-json", "api/") == 0
+    assert sorted(p.name for p in old.iterdir()) == ["notes.txt"]
+
+
 def test_urls_run_one_at_a_time_with_a_delay(monkeypatch, tmp_path):
     seen = []
     fake(monkeypatch, seen)
@@ -171,6 +204,31 @@ def test_a_second_run_is_refused_while_the_first_holds_the_profile(monkeypatch, 
     assert not holder.exists()
     holder.write_text("junk\n")
     assert run(tmp_path, "render", "http://x/", "b.txt") == 0
+
+
+def test_two_acquires_cannot_both_hold_the_lock(tmp_path):
+    path = tmp_path / "p.lock"
+    with lock.profile_lock(path):
+        with pytest.raises(KitError, match="another kit web render"), lock.profile_lock(path):
+            pytest.fail("a second acquire passed while the first held the lock")
+        assert path.read_text() == f"{os.getpid()}\n"  # the failed one did not touch it
+    assert not path.exists()
+
+
+def test_a_stale_takeover_loses_to_a_run_that_took_it_first(monkeypatch, tmp_path):
+    path = tmp_path / "p.lock"
+    path.write_text("999999999\n")  # dead
+
+    def alive(pid):
+        if pid == 999999999:  # the other run takes the stale lock just after we judged it dead
+            path.write_text(f"{os.getppid()}\n")
+            return False
+        return True
+
+    monkeypatch.setattr(lock, "_alive", alive)
+    with pytest.raises(KitError, match=str(os.getppid())), lock.profile_lock(path):
+        pytest.fail("both runs hold the lock")
+    assert path.read_text() == f"{os.getppid()}\n"  # the winner's lock stays
 
 
 def test_lock_alive_check(monkeypatch):

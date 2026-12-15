@@ -11,7 +11,7 @@ For agents that need datasheets, catalogs, drawings or product data.
 5. **A JavaScript page** (empty text, "Load more"): `kit web render URL page.txt --click "Load more"`.
    Clicks run in the order written: `--click-once TEXT` (a tab or group label), `--load-more TEXT` (until it is gone; bounded by
    `--max-clicks` and `--step-seconds`), `--click TEXT` (again while the page grows), `--press Escape` (closes an overlay).
-   `--capture-json PART` saves the page's own JSON answers whose URL contains PART, one file each, beside the output file.
+   `--capture-json PART` saves the page's own JSON answers whose URL contains PART, one file each, beside the output file (a rerun first removes the `NNN-*.json` files an earlier run wrote there, and nothing else).
    `--urls LIST OUTDIR` renders a file of URLs one at a time, `--delay` seconds apart (default 8). One `render` runs at a time:
    a second one is refused while the first holds the browser profile.
 6. **Still refused:** try another copy. Then ask the user for a manual download, naming the address, the file and why.
@@ -37,11 +37,12 @@ as JSON only after a click. The text alone gives only the counts. For the articl
 ```
 kit web render https://www.harting.com/en-GB/p/ARTICLE page.txt --wait 12 --capture-json matching-products \
   --click "Accept all" --click-once "Matching products" \
-  --click-once "Combinables" --load-more "Load more" --press Escape \
-  --click-once "Accessories" --load-more "Load more" --press Escape
+  --click-once "Combinables::exact::last" --load-more "Load more::exact" --press Escape \
+  --click-once "Accessories::exact::last" --load-more "Load more::exact" --press Escape
 ```
 
 - Read the group names from the counts in a first run (`page.txt`); they differ per article. Repeat the `--click-once` / `--load-more` / `--press Escape` triple per group.
+- `::exact` matches the whole text and `::last` takes the last match, as the proven script did: a group name can also appear in a header or a count text, which comes first. Any click step takes them (`TEXT::exact::last`); without them a click matches part of the text and takes the first match.
 - The cookie banner is accepted with `--click "Accept all"` (it is a button on the page, not a captcha).
 - Each answer is a JSON file in `page-json/`: `products[]` with `formattedProductCode`, `name`, `description`.
 - Politeness: about 10 requests and a minute per article. For several articles put the URLs in a file and use `--urls`, never parallel runs; a site that blocks is left for the day.
