@@ -64,6 +64,8 @@ last one. `{log}` in a gate command is substituted.
 
 `kit land run` never returns 75, 77 or 78 itself; it maps them to 7.
 
+While the gate commands run, `kit land run` holds a claim: the file `<primary>/<state_dir>/land-claims/<pid>.json` (`<pid>` is the `kit land` process id) holding `{"pid": <int>, "started_at": "<ISO-8601 UTC>"}`, removed after the gate whatever its outcome, and every gate command gets `KIT_LAND_CLAIM=<pid>` in its environment. Pre-gates get neither, and a tree already recorded green writes no claim. A reader treats a dead pid or an old claim as stale.
+
 `kit land drop [--base B] BATCH RIDER` (default B `origin/main`; run in a clean work worktree) rebuilds BATCH as the new branch
 `BATCH-drop-RIDER` (`/` becomes `-`) without RIDER's --no-ff merge, replaying the later first-parent commits (merges with
 --no-ff, others by cherry-pick), and prints the new branch name. It refuses (1) when BATCH has no --no-ff merge of RIDER, when a
