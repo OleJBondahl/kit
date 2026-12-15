@@ -54,7 +54,8 @@ class Env:
         self.bin.mkdir()
         shim = self.bin / "just"
         shim.write_text(
-            f'#!/bin/sh\n[ "$1" = pre-gates ] || exit 99\necho "$@" >> {self.pre_ran}\necho "${{KIT_LAND_CLAIM-unset}}" >> {root}/pregate-env\ncat {root}/pregate-out 2>/dev/null\n'
+            f'#!/bin/sh\n[ "$1" = pre-gates ] || exit 99\necho "$@" >> {self.pre_ran}\n'
+            f'echo "${{KIT_LAND_CLAIM-unset}}" >> {root}/pregate-env\ncat {root}/pregate-out 2>/dev/null\n'
             f"exit $(cat {root}/pregate-code 2>/dev/null || echo 0)\n"
         )
         shim.chmod(0o755)

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from pathlib import Path
 
 ENV = "KIT_LAND_CLAIM"
@@ -31,7 +31,7 @@ def remove(path: Path) -> None:
 
 
 @contextmanager
-def claimed(primary: Path, state: str) -> Iterator[dict[str, str]]:
+def claimed(primary: Path, state: str) -> Generator[dict[str, str]]:
     """Hold a claim while the body runs; yield the environment a gate command gets."""
     path = write(primary, state)
     try:
