@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.6.3
+
+- `kit wt retire NAME --discard --reason TEXT` keeps an unlanded branch (bundle, archive ref, log line), then removes the worktree and the local branch; origin's branch goes only with `--remote`. Live and dirty checks are unchanged; without a reason the refusal names the fix.
+
 ## 0.6.2
 
 - `kit land run`: every printed line leads with the wall-clock time (HH:MM:SS), so each step's duration can be read.
