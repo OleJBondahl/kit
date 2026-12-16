@@ -99,12 +99,17 @@ def cloud_gate_without_verdict(text: str) -> bool:
     return not last.startswith(VERDICT) or last.removeprefix(VERDICT).strip().upper() == "NOT RUN"
 
 
+def base_note(prior: dict[str, str]) -> str:
+    """' on base <sha>' when the record names the base its tree was gated on."""
+    return f" on base {prior['base']}" if prior.get("base") else ""
+
+
 def gate_tree(opts: Opts, primary: Path, wt: Path, log: Path) -> None:
     """Gate WT's tree, or skip on a recorded green tree; stop 4 (red) or 7 (not run)."""
     tree = git(wt, "rev-parse", "HEAD^{tree}").stdout.strip()
     prior = passed_record(primary, opts.state, tree)  # --no-gate never skips an unrecorded tree
     if prior:
-        say(f"GATE skipped: tree {tree} passed at {prior.get('worktree')} {prior.get('time')} ({prior.get('log')})")
+        say(f"GATE skipped: tree {tree} passed at {prior.get('worktree')} {prior.get('time')} ({prior.get('log')}){base_note(prior)}")
         return
     log = fresh_log(log)
     with claimed(primary, opts.state) as env:

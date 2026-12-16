@@ -427,3 +427,40 @@ def test_say_leads_with_the_wall_clock_time(capsys: pytest.CaptureFixture[str]) 
 
     say("GATE x")
     assert re.fullmatch(r"\d\d:\d\d:\d\d GATE x\n", capsys.readouterr().out)
+
+
+def test_a_batch_whose_other_riders_dropped_gates_the_lone_survivor_once_in_the_batch(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    env.rider("b", {"a.txt": "other\n"})  # conflicts with a: dropped, one survivor
+    done = env.land("r/a", "r/b")
+    assert done.returncode == 8, done.stdout
+    assert env.gate_runs() == 1
+    assert "BATCH 1/2 landed" in done.stdout
+    assert len(git(env.origin, "log", "--merges", "--format=%s", "main").splitlines()) == 1
+
+
+def test_a_red_lone_batch_rider_is_not_gated_again_alone(env: Env) -> None:
+    env.rider("a", {"BAD": "x"})
+    env.rider("b", {"BAD": "y"})  # conflicts with a: dropped, one red survivor
+    done = env.land("r/a", "r/b")
+    assert done.returncode == 8, done.stdout
+    assert env.gate_runs() == 1
+    assert "BAD" not in env.origin_files()
+
+
+def test_a_moved_base_is_merged_once_and_the_merged_tree_gated_once(env: Env) -> None:
+    env.rider("a", {"a.txt": "a\n"})
+    env.other_push({"o.txt": "o\n"})
+    done = env.land("r/a")
+    assert done.returncode == 0, done.stdout
+    assert env.gate_runs() == 1
+
+
+def test_a_recorded_tree_names_its_base_when_it_skips(env: Env) -> None:
+    wt = env.rider("a", {"a.txt": "a\n"})
+    tree = git(wt, "rev-parse", "HEAD^{tree}")
+    (env.primary / STATE / "gate-passed.jsonl").parent.mkdir(exist_ok=True)
+    (env.primary / STATE / "gate-passed.jsonl").write_text(f'{{"tree": "{tree}", "base": "abc123", "worktree": "a", "time": "t", "log": "l"}}\n')
+    done = env.land("r/a")
+    assert "GATE skipped" in done.stdout
+    assert "on base abc123" in done.stdout

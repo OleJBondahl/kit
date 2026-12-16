@@ -95,13 +95,13 @@ def land_batch(opts: Opts, primary: Path, branches: list[str], log: Path) -> int
     try:
         merged = merge_riders(opts, lwt, branches)
         run_pre_gate(opts, lwt)
-        if len(merged) > 1 and batch_gate(opts, primary, lwt, log):
+        if merged and batch_gate(opts, primary, lwt, log):
             push_batch(opts, primary, lwt, {branch: riders[branch] for branch in merged})
             merged = []
     finally:
         git(primary, "worktree", "remove", "--force", str(lwt), check=False)
         git(primary, "branch", "-D", lbranch, check=False)
-    for branch in merged:  # red batch, or a lone survivor: one at a time
+    for branch in merged if len(merged) > 1 else []:  # a red batch of several: one at a time; a red lone rider is the same tree
         try:
             land_single(opts, primary, branch, log.with_name(f"{log.stem}-{riders[branch].name}{log.suffix}"))
         except KitError as stopped:
