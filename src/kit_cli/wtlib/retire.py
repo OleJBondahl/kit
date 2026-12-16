@@ -80,9 +80,12 @@ def _plan(target: Path, branch: str, store: Path, *, remote: bool) -> str:
     return "would do:\n  " + "\n  ".join(lines)
 
 
-def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: bool, dry_run: bool = False) -> str:  # noqa: PLR0913 -- three independent flags of one verb
+def retire(  # noqa: PLR0913 -- the flags of one verb
+    cwd: Path, project: Project, name: str, *, discard: bool, remote: bool, dry_run: bool = False, reason: str | None = None
+) -> str:
     """Archive and remove worktree NAME (or a folder git no longer lists); returns the archive line; refuses before removing anything.
 
+    DISCARD with a REASON also retires a branch whose commits are not on origin/main: it is bundled and archived first.
     DRY_RUN runs every check, changes nothing and returns what it would do.
     """
     check_name("NAME", name)
@@ -93,18 +96,23 @@ def retire(cwd: Path, project: Project, name: str, *, discard: bool, remote: boo
         raise KitError(f"{target} is not a worktree folder")
     if not is_listed(primary, target):
         return f"would archive {state} files and delete {target}" if dry_run else _clear_left_behind(primary, target, state)
-    safe_to_remove(target, project, discard=discard)
     branch = current_branch(target)
+    unlanded = safe_to_remove(target, project, discard=discard, unlanded_ok=discard and reason is not None and bool(branch)) == ""
+    why = keepsake.one_line(reason) if unlanded else ""
     if branch:
         _refuse_main_and_tags(primary, branch)
-        _check_remote(primary, branch, project, remote=remote)
+        if not why:
+            _check_remote(primary, branch, project, remote=remote)
     store = primary / state / "archive.git"
     if dry_run:
-        return _plan(target, branch, store, remote=remote and has_ref(primary, f"refs/remotes/origin/{branch}"))
+        extra = f"; {keepsake.plan(primary, state, branch, why)}" if why else ""
+        return _plan(target, branch, store, remote=remote and has_ref(primary, f"refs/remotes/origin/{branch}")) + extra
     if discard:
         write_discard(primary, target, state)
     day = datetime.now().strftime("%Y%m%d")  # noqa: DTZ005 -- local stamp names an archive ref
-    if branch:
+    if why:
+        keepsake.keep(primary, state, branch, why, remote=remote)
+    elif branch:
         archive_branch(primary, branch, store, day)
     else:
         archive_commit(primary, git("rev-parse", "HEAD", cwd=target).strip(), name, store, day)

@@ -742,3 +742,57 @@ def test_discard_an_unmerged_branch_needs_a_kit_toml_and_the_name_form_refuses_r
     assert sh(repo, "git", "branch", "--list", "ahead").strip() == "ahead"
     made(clone, "box-fix", capsys)
     assert kit(clone, "retire", "box-fix", "--reason", "r", capsys=capsys)[0] == USAGE
+
+
+# --- retire NAME --discard --reason: unlanded work on purpose -----------------------------------------------
+
+
+def test_retire_name_discard_reason_keeps_an_unlanded_branch_then_removes_it(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    sha = sh(target, "git", "rev-parse", "HEAD").strip()
+    code, _, _ = kit(clone, "retire", "box-fix", "--discard", "--reason", "dead end", capsys=capsys)
+    assert code == 0
+    assert not target.exists()
+    assert sh(clone, "git", "branch", "--list", "box-fix").strip() == ""
+    bundle = next((clone / ".kit-state" / "archive").glob("*/box-fix.bundle"))
+    sh(clone, "git", "bundle", "verify", str(bundle))
+    log = (clone / ".kit-state" / "archive" / "log").read_text().splitlines()
+    assert (len(log), "dead end" in log[0], sha in log[0]) == (1, True, True)
+
+
+def test_retire_name_discard_reason_dry_run_plans_the_bundle_and_changes_nothing(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    code, out, _ = kit(clone, "retire", "box-fix", "--discard", "--reason", "r", "--dry-run", capsys=capsys)
+    assert (code, "bundle" in out, target.is_dir()) == (0, True, True)
+    assert not (clone / ".kit-state" / "archive").exists()
+
+
+def test_retire_name_discard_reason_still_refuses_a_live_job(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    set_config(clone, '[wt]\nlive = "test {branch} = box-fix"\n')
+    code, _, err = kit(clone, "retire", "box-fix", "--discard", "--reason", "r", capsys=capsys)
+    assert (code, "live work" in err, target.is_dir()) == (1, True, True)
+    assert not (clone / ".kit-state" / "archive").exists()
+
+
+def test_retire_name_unlanded_without_a_reason_names_the_fix(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    code, _, err = kit(clone, "retire", "box-fix", capsys=capsys)
+    assert (code, "--discard --reason TEXT" in err) == (1, True)
+    code, _, err = kit(clone, "retire", "box-fix", "--discard", capsys=capsys)
+    assert (code, "--discard --reason TEXT" in err, target.is_dir()) == (1, True, True)
+    assert kit(clone, "retire", "box-fix", "--reason", "r", capsys=capsys)[0] == USAGE
+
+
+def test_retire_name_discard_reason_with_remote_deletes_origins_unlanded_branch(clone: Path, capsys) -> None:
+    target = made(clone, "box-fix", capsys, "--push")
+    commit(target, "b.txt")
+    sh(target, "git", "push", "-q")
+    assert kit(clone, "retire", "box-fix", "--remote", capsys=capsys)[0] == 1
+    assert kit(clone, "retire", "box-fix", "--remote", "--discard", "--reason", "r", capsys=capsys)[0] == 0
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip() == ""
+    assert next((clone / ".kit-state" / "archive").glob("*/box-fix.bundle")).is_file()

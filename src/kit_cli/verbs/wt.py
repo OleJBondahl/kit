@@ -76,7 +76,7 @@ def _setup_retire(parser: argparse.ArgumentParser) -> None:
         help="remove a dirty worktree too, after its diff is written (live and landed checks stay); with --branch: an unmerged BRANCH, bundled first",
     )
     parser.add_argument(
-        "--reason", metavar="TEXT", help="with --branch --discard: why an unmerged branch goes (required for it; goes into the archive log)"
+        "--reason", metavar="TEXT", help="with --discard: why unlanded work goes (required for it; bundled first, goes into the archive log)"
     )
     parser.add_argument("--remote", action="store_true", help="also delete origin/BRANCH, only when origin/main contains it")
     parser.add_argument(
@@ -102,10 +102,12 @@ def _run_retire(namespace: argparse.Namespace, ctx: Context) -> int:
         )
         sys.stdout.write(done + "\n")
         return 0
-    if len(namespace.words) != 1 or namespace.reason is not None:
-        raise KitError("usage: kit wt retire NAME [--discard] [--remote] (--reason is for --branch --discard)", USAGE)
+    if len(namespace.words) != 1 or (namespace.reason is not None and not namespace.discard):
+        raise KitError("usage: kit wt retire NAME [--discard [--reason TEXT]] [--remote]", USAGE)
     _top, project = _project_at(ctx, None)
-    line = retire.retire(ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote, dry_run=namespace.dry_run)
+    line = retire.retire(
+        ctx.cwd, project, namespace.words[0], discard=namespace.discard, remote=namespace.remote, dry_run=namespace.dry_run, reason=namespace.reason
+    )
     sys.stdout.write(f"{'would retire' if namespace.dry_run else 'retired'} {namespace.words[0]}: {line}\n")
     return 0
 

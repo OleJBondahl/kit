@@ -68,10 +68,11 @@ def row_proof(project: Project, branch: str) -> str:
     return ""
 
 
-def safe_to_remove(worktree: Path, project: Project, *, discard: bool) -> str:
+def safe_to_remove(worktree: Path, project: Project, *, discard: bool, unlanded_ok: bool = False) -> str:
     """Raise a refusal unless nobody works in WORKTREE and its work is on origin/main; returns how it was proved.
 
     DISCARD skips the clean check only, never the live check nor the proof that the commits landed.
+    UNLANDED_OK returns "" for unlanded commits instead of refusing; the live check still refuses first.
     """
     guard_work_worktree(worktree, clean=not discard, detached_ok=True)
     branch = current_branch(worktree)
@@ -81,4 +82,9 @@ def safe_to_remove(worktree: Path, project: Project, *, discard: bool) -> str:
     reason = row_proof(project, branch)
     if reason:
         return reason
-    raise KitError(f"{branch or 'HEAD'} has commits that are not on origin/main and no `wt.proof` shows them landed")
+    if unlanded_ok:
+        return ""
+    raise KitError(
+        f"{branch or 'HEAD'} has commits that are not on origin/main and no `wt.proof` shows them landed; "
+        "to archive it and remove it anyway: `kit wt retire NAME --discard --reason TEXT`"
+    )
