@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.6.2
+
+- `kit land run`: every printed line leads with the wall-clock time (HH:MM:SS), so each step's duration can be read.
+- A batch whose other riders dropped out gates its lone surviving rider in the batch, once; a red lone rider is not gated a second time alone.
+- `GATE skipped` names the base the recorded tree was gated on, when the record has one.
+
 ## 0.6.1
 
 - `kit web render`: the profile lock is created atomically (two runs started together cannot both pass); a stale lock is taken over only if unchanged.
