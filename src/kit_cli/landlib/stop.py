@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from typing import NamedTuple, NoReturn
 
 from kit_cli.errors import REFUSED, KitError
@@ -26,7 +27,8 @@ class LandStopError(KitError):
 
 
 def say(text: str) -> None:
-    sys.stdout.write(text + "\n")
+    """Print one landing line, led by the wall-clock time so each step shows its duration."""
+    sys.stdout.write(f"{time.strftime('%H:%M:%S')} {text}\n")
 
 
 def stop(code: int, reason: str) -> NoReturn:

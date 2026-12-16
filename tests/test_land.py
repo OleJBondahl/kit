@@ -420,3 +420,10 @@ def test_pre_gate_does_not_see_the_claim_variable(env: Env) -> None:
     env.rider("a", {"a.txt": "a\n"})
     assert env.land("r/a").returncode == 0
     assert (env.root / "pregate-env").read_text().split() == ["unset"]
+
+
+def test_say_leads_with_the_wall_clock_time(capsys: pytest.CaptureFixture[str]) -> None:
+    from kit_cli.landlib.stop import say
+
+    say("GATE x")
+    assert re.fullmatch(r"\d\d:\d\d:\d\d GATE x\n", capsys.readouterr().out)
