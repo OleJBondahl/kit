@@ -37,7 +37,7 @@ TABLE_KEYS = {
     "sync": tuple(SYNC_KEYS),
     "hook": ("verbs",),
     "map": ("roots",),
-    "dash": ("panels",),
+    "dash": ("panels", "port"),
 }
 
 
@@ -130,11 +130,21 @@ PANEL_KEYS = ("title", "run", "every", "format")
 PANEL_FORMATS = ("text", "md")
 
 
+def check_dash_port(path: Path, dash: dict[str, Any]) -> None:
+    """`[dash] port` is a whole TCP port, 1-65535."""
+    port = dash.get("port", 1)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:  # noqa: PLR2004 -- the port range
+        raise KitError(f"{path}: dash.port must be a whole number 1-65535", USAGE)
+
+
 def check_dash(path: Path, dash: object) -> None:
     """`[dash] panels` is a list of tables `{title, run, every?, format?}`: title and run text, every a positive number, format "text" or "md"."""
     if dash is None:
         return
-    panels = dash.get("panels", []) if isinstance(dash, dict) else None
+    if not isinstance(dash, dict):
+        raise KitError(f"{path}: dash must be a table", USAGE)
+    check_dash_port(path, dash)
+    panels = dash.get("panels", [])
     if not isinstance(panels, list):
         raise KitError(f"{path}: dash.panels must be an array of tables with title and run", USAGE)
     for number, panel in enumerate(panels, 1):

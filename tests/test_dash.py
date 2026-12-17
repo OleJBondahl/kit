@@ -386,3 +386,41 @@ def test_format_text_is_accepted_and_html_is_refused(repo: Path) -> None:
     with pytest.raises(KitError, match=r"dash\.panels\[1\] \('t'\): format must be one of text, md") as error:
         load_project(repo)
     assert error.value.code == 2
+
+
+def _dash_toml(repo: Path, body: str) -> None:
+    (repo / ".kit.toml").write_text(f'kit = "0.6.3"\n[dash]\n{body}\n')
+
+
+def test_config_port_is_used_exactly_and_refused_when_taken(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    held = _taken()
+    port = held.getsockname()[1]
+    _dash_toml(repo, f"port = {port}")
+    assert cli.main(["dash"], ctx=Context(cwd=repo)) == 1
+    assert f"port {port} is taken" in capsys.readouterr().err
+    held.close()
+
+
+def test_flag_port_wins_over_config_port(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def interrupted(self) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dash.HTTPServer, "serve_forever", interrupted)
+    _dash_toml(repo, "port = 18766")
+    assert cli.main(["dash"], ctx=Context(cwd=repo)) == 0
+    assert "localhost:18766/" in capsys.readouterr().out
+    assert cli.main(["dash", "--port", "18767"], ctx=Context(cwd=repo)) == 0
+    assert "localhost:18767/" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("body", ["port = 0", "port = 70000", 'port = "8765"', "port = true", "port = 1.5"])
+def test_bad_config_port_is_refused(repo: Path, body: str, capsys: pytest.CaptureFixture[str]) -> None:
+    _dash_toml(repo, body)
+    assert cli.main(["dash", "--once"], ctx=Context(cwd=repo)) == 2
+    assert "dash.port must be a whole number 1-65535" in capsys.readouterr().err
+
+
+def test_dash_that_is_not_a_table_is_refused(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (repo / ".kit.toml").write_text('kit = "0.6.3"\ndash = 3\n')
+    assert cli.main(["dash", "--once"], ctx=Context(cwd=repo)) == 2
+    assert "dash must be a table" in capsys.readouterr().err

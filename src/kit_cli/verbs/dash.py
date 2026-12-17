@@ -256,7 +256,7 @@ def make_server(dash: Dash, port: int | None = None) -> HTTPServer:
 
 
 def _setup(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--port", type=int, default=None, help=f"exactly this port on 127.0.0.1 (default: the first free one from {DEFAULT_PORT})")
+    parser.add_argument("--port", type=int, default=None, help=f"exactly this port (default: [dash] port, else the first free from {DEFAULT_PORT})")
     parser.add_argument("--every", type=int, default=DEFAULT_EVERY, help=f"seconds between reruns and page refreshes (default {DEFAULT_EVERY})")
     parser.add_argument("--once", action="store_true", help="print the page to stdout and exit")
 
@@ -274,7 +274,8 @@ def _run(namespace: argparse.Namespace, ctx: Context) -> int:
     if namespace.once:
         sys.stdout.write(dash.page())
         return 0
-    server = make_server(dash, namespace.port)
+    configured = None if project is None else project.get("dash.port")
+    server = make_server(dash, namespace.port if namespace.port is not None else configured)
     sys.stdout.write(f"kit dash: {root.name} at http://localhost:{server.server_port}/\n")
     sys.stdout.flush()
     try:
