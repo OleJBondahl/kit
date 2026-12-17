@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.7.0
+
+- `[dash] port` in `.kit.toml` fixes the port of `kit dash` (a whole number 1-65535; `--port` still wins; a taken configured port is refused).
+- `kit dash --install`, `--uninstall` and `--dry-run` manage a systemd user unit `kit-dash-REPO.service` that runs `kit dash` from the primary checkout.
+
 ## 0.6.3
 
 - `kit wt retire NAME --discard --reason TEXT` keeps an unlanded branch (bundle, archive ref, log line), then removes the worktree and the local branch; origin's branch goes only with `--remote`. Live and dirty checks are unchanged; without a reason the refusal names the fix.
