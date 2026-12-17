@@ -103,7 +103,7 @@ the machine config, `[web] mouser_key`, `digikey_id`, `digikey_secret`, and are 
 
 `kit dash [--port N] [--every SECONDS] [--once]` serves a read-only dashboard on `127.0.0.1` (every 180 s) and runs without a pin re-exec. Without `--port` it takes the
 first free port from 8765 (up to 50 tried, else exit 1), so one dashboard per repo can run at once; `--port N` uses exactly N and
-exits 1 when it is taken. It prints `kit dash: REPO at http://localhost:PORT/`; the page title and heading lead with the repo name. `--once` prints the page to stdout and exits. Built-in panels, with no config: worktrees (branch, last
+exits 1 when it is taken. It prints `kit dash: REPO at http://localhost:PORT/`; the page title and heading lead with the repo name. `--once` prints the page to stdout and exits. `kit dash --install [--dry-run]` writes a systemd user unit `kit-dash-REPO.service` (absolute `kit` path, the primary checkout as working directory, `Restart=on-failure`) and runs `systemctl --user enable --now` on it; `--uninstall [--dry-run]` disables and deletes it; `--dry-run` prints and runs nothing. Built-in panels, with no config: worktrees (branch, last
 commit, commits ahead of origin/main), the last 20 commits of origin/main, and the top 25 lines of the state file's log when it
 exists. `[dash] port` in `.kit.toml` fixes the port as `--port` does (the flag wins); `[dash] panels` adds shell commands. A panel reruns when its last result is older than its interval; panels run one
 after another, each under a 60 s timeout. A failing or timed-out panel (code 124) shows its exit code and stderr tail. Output that

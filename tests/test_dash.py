@@ -1,6 +1,8 @@
 import http.client
 import json
+import os
 import socket
+import subprocess
 import threading
 import urllib.request
 from pathlib import Path
@@ -10,7 +12,7 @@ import pytest
 from kit_cli import cli, pin_exec
 from kit_cli.config import Context, load_project
 from kit_cli.errors import KitError
-from kit_cli.verbs import dash
+from kit_cli.verbs import dash, dash_service
 
 
 def _once(repo: Path, *args: str) -> int:
@@ -424,3 +426,69 @@ def test_dash_that_is_not_a_table_is_refused(repo: Path, capsys: pytest.CaptureF
     (repo / ".kit.toml").write_text('kit = "0.6.3"\ndash = 3\n')
     assert cli.main(["dash", "--once"], ctx=Context(cwd=repo)) == 2
     assert "dash must be a table" in capsys.readouterr().err
+
+
+def _fake_kit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    kit = bin_dir / "kit"
+    kit.write_text("#!/bin/sh\n")
+    kit.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    return kit
+
+
+def test_install_dry_run_prints_the_unit_and_runs_nothing(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kit = _fake_kit(tmp_path, monkeypatch)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(dash_service, "_systemctl", calls.append)
+    assert cli.main(["dash", "--install", "--dry-run"], ctx=Context(cwd=repo)) == 0
+    out = capsys.readouterr().out
+    assert f"ExecStart={kit.resolve()} dash\n" in out
+    assert f"WorkingDirectory={repo}\n" in out
+    assert "would run: systemctl --user enable --now kit-dash-proj.service" in out
+    assert calls == []
+    assert not (tmp_path / "cfg").exists()
+
+
+def test_install_writes_the_unit_and_enables_it_then_uninstall_removes_both(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_kit(tmp_path, monkeypatch)
+    calls: list[list[str]] = []
+    unit = tmp_path / "cfg" / "systemd" / "user" / "kit-dash-proj.service"
+    say = lambda _text: None  # noqa: E731 -- a silent sink
+    assert dash_service.install(repo, dry=False, say=say, run=calls.append) == 0
+    assert "ExecStart=" in unit.read_text()
+    assert [c[2:] for c in calls] == [["daemon-reload"], ["enable", "--now", unit.name]]
+    calls.clear()
+    assert dash_service.uninstall(repo, dry=False, say=say, run=calls.append) == 0
+    assert not unit.exists()
+    assert [c[2:] for c in calls] == [["disable", "--now", unit.name], ["daemon-reload"]]
+
+
+def test_install_refuses_without_kit_on_path(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(dash_service.shutil, "which", lambda _name: None)
+    assert cli.main(["dash", "--install", "--dry-run"], ctx=Context(cwd=repo)) == 1
+    assert "kit is not on PATH" in capsys.readouterr().err
+
+
+def test_unit_names_the_primary_checkout_from_a_linked_worktree(repo: Path, tmp_path: Path) -> None:
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "b", str(linked)], cwd=repo, check=True)
+    assert dash_service.primary_checkout(linked) == repo
+
+
+def test_dry_run_alone_and_both_actions_are_refused(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["dash", "--dry-run"], ctx=Context(cwd=repo)) == 2
+    assert "--dry-run goes with" in capsys.readouterr().err
+    assert cli.main(["dash", "--install", "--uninstall"], ctx=Context(cwd=repo)) == 2
+    assert "exclusive" in capsys.readouterr().err
+
+
+def test_systemctl_failure_is_exit_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dash_service.subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 5, "", "boom"))
+    with pytest.raises(KitError, match="boom") as error:
+        dash_service._systemctl(["systemctl", "--user", "x"])
+    assert error.value.code == 1

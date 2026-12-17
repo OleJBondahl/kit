@@ -22,7 +22,7 @@ from kit_cli import gitrun
 from kit_cli.cli import Verb
 from kit_cli.config import DEFAULT_STATE_DIR, PROJECT_FILE, load_project
 from kit_cli.errors import USAGE, KitError
-from kit_cli.verbs import dash_md
+from kit_cli.verbs import dash_md, dash_service
 from kit_cli.verbs.state import HEADING, STATE_FILE
 
 if TYPE_CHECKING:
@@ -258,15 +258,35 @@ def make_server(dash: Dash, port: int | None = None) -> HTTPServer:
 def _setup(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--port", type=int, default=None, help=f"exactly this port (default: [dash] port, else the first free from {DEFAULT_PORT})")
     parser.add_argument("--every", type=int, default=DEFAULT_EVERY, help=f"seconds between reruns and page refreshes (default {DEFAULT_EVERY})")
+    parser.add_argument(
+        "--install", action="store_true", help="install and start a systemd user unit that runs this dashboard (use --dry-run to only print)"
+    )
+    parser.add_argument("--uninstall", action="store_true", help="stop and remove that unit")
+    parser.add_argument("--dry-run", action="store_true", help="with --install or --uninstall: print what would be done and run nothing")
     parser.add_argument("--once", action="store_true", help="print the page to stdout and exit")
 
 
+def _say(text: str) -> None:
+    sys.stdout.write(text + "\n")
+
+
+def _service(namespace: argparse.Namespace, root: Path) -> int:
+    if namespace.install and namespace.uninstall:
+        raise KitError("--install and --uninstall are exclusive", USAGE)
+    act = dash_service.install if namespace.install else dash_service.uninstall
+    return act(root, dry=namespace.dry_run, say=_say)
+
+
 def _run(namespace: argparse.Namespace, ctx: Context) -> int:
+    if namespace.dry_run and not (namespace.install or namespace.uninstall):
+        raise KitError("--dry-run goes with --install or --uninstall", USAGE)
     if namespace.port is not None and not 1 <= namespace.port <= 65535:  # noqa: PLR2004 -- the port range
         raise KitError(f"--port {namespace.port} is not a port (1-65535)", USAGE)
     if namespace.every < 1:
         raise KitError(f"--every {namespace.every} must be at least 1 second", USAGE)
     root = ctx.toplevel()
+    if namespace.install or namespace.uninstall:
+        return _service(namespace, root)
     project = load_project(root) if (root / PROJECT_FILE).is_file() else None
     rows = [] if project is None else project.get("dash.panels", [])
     state_dir = None if project is None else root / str(project.get("state_dir", DEFAULT_STATE_DIR))
@@ -287,4 +307,6 @@ def _run(namespace: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
-VERBS = {"": Verb("a localhost dashboard of the repo: kit dash [--port N] [--every SECONDS] [--once]", _setup, _run)}
+VERBS = {
+    "": Verb("a localhost dashboard of the repo: kit dash [--port N] [--every SECONDS] [--once] | --install | --uninstall [--dry-run]", _setup, _run)
+}
