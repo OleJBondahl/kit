@@ -121,21 +121,24 @@ def check_not_self(pids: Sequence[int], own_pid: int, proc: Path) -> None:
             raise KitError(msg)
 
 
-def _real_uid(pid: int, proc: Path) -> int:
+def _real_uid(pid: int, proc: Path) -> int | None:
+    """The real uid of `pid`; None when it exited meanwhile."""
     try:
         for line in (proc / str(pid) / "status").read_text(encoding="utf-8").splitlines():
             if line.startswith("Uid:"):
                 return int(line.split()[1])
     except OSError:
-        pass
+        if not is_alive(pid, proc):
+            return None
     msg = f"refused: cannot read the owner of PID {pid}"
     raise KitError(msg)
 
 
 def check_same_uid(pids: Sequence[int], proc: Path, uid: int) -> None:
-    """Refuse a PID whose real uid is not ours."""
+    """Refuse a PID whose real uid is not ours; skip one that exited."""
     for pid in pids:
-        if _real_uid(pid, proc) != uid:
+        owner = _real_uid(pid, proc)
+        if owner is not None and owner != uid:
             msg = f"refused: PID {pid} belongs to another user"
             raise KitError(msg)
 
@@ -146,11 +149,13 @@ def _inside(path: Path, roots: Sequence[Path]) -> bool:
 
 
 def check_in_roots(pids: Sequence[int], proc: Path, roots: Sequence[Path]) -> None:
-    """Refuse a PID with an unreadable cwd, or a cwd outside every root."""
+    """Refuse a live PID with an unreadable cwd, or a cwd outside every root; skip one that exited."""
     for pid in pids:
         try:
             cwd = (proc / str(pid) / "cwd").readlink()
         except OSError as error:
+            if not is_alive(pid, proc):
+                continue
             msg = f"refused: cannot read the cwd of PID {pid}"
             raise KitError(msg) from error
         if not _inside(cwd, roots):
