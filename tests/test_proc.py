@@ -221,3 +221,18 @@ def test_force_after_kills_a_process_that_ignores_sigterm(repo, spawn, capsys):
     assert cli.main(["proc", "stop", "--force-after", "5", str(target.pid)], ctx=Context(cwd=repo)) == 0
     assert target.wait(timeout=5) == -signal.SIGKILL
     assert "stopped" in capsys.readouterr().out
+
+
+# --- a PID that exits between the listing and the checks ----------------------------------------
+
+
+def test_a_pid_that_vanished_before_the_cwd_read_is_skipped(repo, tmp_path):
+    fake = tmp_path / "fakeproc"
+    fake.mkdir()
+    proc.check_in_roots([2_000_000_000], fake, (repo,))
+
+
+def test_a_pid_that_vanished_before_the_uid_read_is_skipped(tmp_path):
+    fake = tmp_path / "fakeproc"
+    fake.mkdir()
+    proc.check_same_uid([2_000_000_000], fake, os.getuid())
