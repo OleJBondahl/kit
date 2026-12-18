@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.7.1
+
+- `kit proc stop` skips a PID that exits between the listing and the checks, and counts a live PID of another user as alive.
+
 ## 0.7.0
 
 - `[dash] port` in `.kit.toml` fixes the port of `kit dash` (a whole number 1-65535; `--port` still wins; a taken configured port is refused).
