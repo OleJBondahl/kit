@@ -236,3 +236,31 @@ def test_a_pid_that_vanished_before_the_uid_read_is_skipped(tmp_path):
     fake = tmp_path / "fakeproc"
     fake.mkdir()
     proc.check_same_uid([2_000_000_000], fake, os.getuid())
+
+
+def test_a_live_pid_with_an_unreadable_uid_is_still_refused(spawn, tmp_path):
+    target = spawn(tmp_path)
+    fake = tmp_path / "fakeproc"
+    _fake_pid(fake, target.pid, cwd=tmp_path)
+    (fake / str(target.pid) / "status").unlink()
+    with pytest.raises(KitError, match="cannot read the owner"):
+        proc.check_same_uid([target.pid], fake, os.getuid())
+
+
+def test_a_live_pid_with_an_unreadable_cwd_is_still_refused_by_the_roots_check(spawn, tmp_path):
+    target = spawn(tmp_path)
+    fake = tmp_path / "fakeproc"
+    _fake_pid(fake, target.pid)
+    with pytest.raises(KitError, match="cannot read the cwd"):
+        proc.check_in_roots([target.pid], fake, (tmp_path,))
+
+
+def test_another_users_live_pid_counts_as_alive(tmp_path, monkeypatch):
+    fake = tmp_path / "fakeproc"
+    _fake_pid(fake, 4242)
+
+    def deny(pid: int, sig: int) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "kill", deny)
+    assert proc.is_alive(4242, fake)

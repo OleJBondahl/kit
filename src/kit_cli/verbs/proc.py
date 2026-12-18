@@ -172,6 +172,8 @@ def is_alive(pid: int, proc: Path) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
+    except PermissionError:  # another user's live process
+        return True
     return True
 
 
