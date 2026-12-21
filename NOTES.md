@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.7.2
+
+- `kit usage` prices `claude-opus-5-6` and `claude-sonnet-5-6` (published prices read 2026-12-21).
+
 ## 0.7.1
 
 - `kit proc stop` skips a PID that exits between the listing and the checks, and counts a live PID of another user as alive.

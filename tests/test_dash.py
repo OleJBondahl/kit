@@ -20,7 +20,7 @@ def _once(repo: Path, *args: str) -> int:
 
 
 def _panels(repo: Path, *panels: str) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.7.1"\n' + "".join(f"[[dash.panels]]\n{p}\n" for p in panels))
+    (repo / ".kit.toml").write_text('kit = "0.7.2"\n' + "".join(f"[[dash.panels]]\n{p}\n" for p in panels))
 
 
 def test_once_without_kit_toml_shows_the_git_panels(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -42,7 +42,7 @@ def test_worktree_row_has_branch_subject_and_ahead(repo: Path) -> None:
 
 
 def test_state_log_panel_reads_the_log_section_only(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.7.1"\n')
+    (repo / ".kit.toml").write_text('kit = "0.7.2"\n')
     state = repo / ".kit-state"
     state.mkdir()
     (state / "ORCHESTRATOR-STATE.md").write_text("# s\nintro-line\n## LOG (newest first)\n- newest\n- older\n## Other\ntail-line\n")
@@ -391,7 +391,7 @@ def test_format_text_is_accepted_and_html_is_refused(repo: Path) -> None:
 
 
 def _dash_toml(repo: Path, body: str) -> None:
-    (repo / ".kit.toml").write_text(f'kit = "0.7.1"\n[dash]\n{body}\n')
+    (repo / ".kit.toml").write_text(f'kit = "0.7.2"\n[dash]\n{body}\n')
 
 
 def test_config_port_is_used_exactly_and_refused_when_taken(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -423,7 +423,7 @@ def test_bad_config_port_is_refused(repo: Path, body: str, capsys: pytest.Captur
 
 
 def test_dash_that_is_not_a_table_is_refused(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (repo / ".kit.toml").write_text('kit = "0.7.1"\ndash = 3\n')
+    (repo / ".kit.toml").write_text('kit = "0.7.2"\ndash = 3\n')
     assert cli.main(["dash", "--once"], ctx=Context(cwd=repo)) == 2
     assert "dash must be a table" in capsys.readouterr().err
 
