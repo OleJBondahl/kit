@@ -206,6 +206,27 @@ def test_retire_refuses_a_remote_delete_when_origin_main_lacks_the_branch(clone:
     assert target.is_dir()
 
 
+@pytest.mark.parametrize(("moved", "said"), [("", "; deleted origin/box-fix"), ("fetched", "kept: not contained"), ("unfetched", "not deleted:")])
+def test_retire_with_wt_push_deletes_origin_branch_only_when_contained(clone: Path, tmp_path: Path, capsys, moved: str, said: str) -> None:
+    set_config(clone, "[wt]\npush = true\n")
+    sh(clone, "git", "commit", "-qam", "push")
+    sh(clone, "git", "push", "-q", "origin", "main")
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    sh(target, "git", "push", "-q")
+    land(clone, "box-fix")
+    if moved:
+        elsewhere = tmp_path / "elsewhere"
+        sh(tmp_path, "git", "clone", "-q", "-b", "box-fix", str(tmp_path / "origin"), str(elsewhere))
+        commit(elsewhere, "c.txt")
+        sh(elsewhere, "git", "push", "-q", "origin", "box-fix")
+        if moved == "fetched":
+            sh(clone, "git", "fetch", "-q")
+    code, out, _ = kit(clone, "retire", "box-fix", capsys=capsys)
+    assert (code, said in out) == (0, True)
+    assert bool(sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip()) == bool(moved)
+
+
 def test_retire_refuses_commits_that_are_not_on_origin_main(clone: Path, capsys) -> None:
     target = made(clone, "box-fix", capsys)
     commit(target, "b.txt")

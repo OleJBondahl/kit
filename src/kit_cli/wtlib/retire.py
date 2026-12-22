@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from kit_cli.config import PROJECT_FILE, load_project
 from kit_cli.errors import KitError
-from kit_cli.gitrun import git
+from kit_cli.gitrun import git, run
 from kit_cli.wtlib import discard as keepsake
 from kit_cli.wtlib.archive import archive_branch, archive_commit, archive_state, write_discard
 from kit_cli.wtlib.guards import (
@@ -49,6 +49,19 @@ def _check_remote(repo: Path, branch: str, project: Project | None, *, remote: b
     """Z2: a remote branch goes only on --remote and only when origin/main contains it (by ancestry, content or proof)."""
     if remote and has_ref(repo, f"refs/remotes/origin/{branch}") and not _contained(repo, project, f"origin/{branch}", branch, "origin/main"):
         raise KitError(f"origin/{branch} is not contained in origin/main; the remote branch stays")
+
+
+def _unasked(repo: Path, project: Project | None, branch: str, *, asked: bool, dry_run: bool = False) -> str:
+    """With `wt.push`, delete origin's BRANCH without --remote when contained and unmoved; returns what to say."""
+    ref = f"refs/remotes/origin/{branch}"
+    if asked or not (project and project.get("wt.push") is True and has_ref(repo, ref)):
+        return ""
+    if not _contained(repo, project, ref, branch, "origin/main"):
+        return f"; origin/{branch} kept: not contained in origin/main"
+    if dry_run:
+        return f"; delete origin/{branch}"
+    done = run(["git", "push", f"--force-with-lease={branch}:{git('rev-parse', ref, cwd=repo).strip()}", "origin", f":{branch}"], repo)
+    return f"; origin/{branch} not deleted: {done.stderr.strip()}" if done.returncode else f"; deleted origin/{branch}"
 
 
 def _delete_branch(primary: Path, branch: str, *, remote: bool) -> None:
@@ -106,7 +119,8 @@ def retire(  # noqa: PLR0913 -- the flags of one verb
     store = primary / state / "archive.git"
     if dry_run:
         extra = f"; {keepsake.plan(primary, state, branch, why)}" if why else ""
-        return _plan(target, branch, store, remote=remote and has_ref(primary, f"refs/remotes/origin/{branch}")) + extra
+        plan = _plan(target, branch, store, remote=remote and has_ref(primary, f"refs/remotes/origin/{branch}"))
+        return plan + extra + _unasked(primary, project, branch, asked=remote or discard, dry_run=True)
     if discard:
         write_discard(primary, target, state)
     day = datetime.now().strftime("%Y%m%d")  # noqa: DTZ005 -- local stamp names an archive ref
@@ -120,7 +134,7 @@ def retire(  # noqa: PLR0913 -- the flags of one verb
     git("worktree", "remove", "--force", str(target), cwd=primary)
     if branch:
         _delete_branch(primary, branch, remote=remote)
-    return f"archived {count} files to {done}"
+    return f"archived {count} files to {done}{_unasked(primary, project, branch, asked=remote or discard or not branch)}"
 
 
 def _plan_branch(repo: Path, project: Project | None, branch: str, *, local: bool, remote: bool) -> str:
@@ -171,6 +185,7 @@ def retire_branch(repo: Path, branch: str, *, remote: bool, dry_run: bool = Fals
     note = "no archive (no .kit.toml in the repo)"
     if dry_run:
         extra = f"; {keepsake.plan(repo, state, branch, why)}" if why else ""
+        extra += _unasked(repo, project, branch, asked=remote or discard, dry_run=True)
         return f"would retire {branch}: {_plan_branch(repo, project, branch, local=local, remote=remote)}{extra}"
     if why:
         note = keepsake.keep(repo, state, branch, why, remote=remote)
@@ -181,4 +196,4 @@ def retire_branch(repo: Path, branch: str, *, remote: bool, dry_run: bool = Fals
         _delete_branch(repo, branch, remote=remote)
     else:
         git("push", "origin", "--delete", branch, cwd=repo)
-    return f"retired {branch}: {note}"
+    return f"retired {branch}: {note}{_unasked(repo, project, branch, asked=remote or discard)}"
