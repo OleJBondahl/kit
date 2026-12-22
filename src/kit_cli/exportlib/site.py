@@ -33,8 +33,13 @@ def examples_root(clone: Path, config: dict) -> Path:
     return root
 
 
+def wants_examples(config: dict, args: argparse.Namespace) -> bool:
+    """True when the site command takes {examples}: only then must there be an examples folder."""
+    return "{examples}" in (getattr(args, "site_command", None) or config.get("site", {}).get("command", "{examples}"))
+
+
 def build_site(  # noqa: PLR0913, PLR0917 -- one value each of the repo, config, run, state, clone and examples folders
-    repo: Path, config: dict, args: argparse.Namespace, state: Path, clone: Path, examples: Path
+    repo: Path, config: dict, args: argparse.Namespace, state: Path, clone: Path, examples: Path | None
 ) -> Path:
     """Run the config's site command in CLONE and scan its output; return the site folder."""
     template = args.site_command or config["site"]["command"]
@@ -82,13 +87,13 @@ def keep_versions(pages: Path, files: dict[str, bytes], keep: int) -> None:
     """Replace the gh-pages tree, keeping the KEEP highest `X.Y.Z/` folders (new site included).
 
     Versions rank numerically (0.23.10 beats 0.23.8); the rest go in the same commit, and so does
-    anything else at the top that the new site does not hold.
+    anything else at the top that the new site does not hold, except a CNAME (the custom domain).
     """
     new_top = {rel.split("/", 1)[0] for rel in files}
     versions = {e.name for e in pages.iterdir() if VERSION_DIR.fullmatch(e.name) and e.is_dir()} | {n for n in new_top if VERSION_DIR.fullmatch(n)}
     kept = set(sorted(versions, key=lambda v: tuple(map(int, v.split("."))), reverse=True)[:keep])
     for entry in pages.iterdir():
-        if entry.name == ".git" or (entry.name in kept and entry.name not in new_top):
+        if entry.name == ".git" or (entry.name in kept | {"CNAME"} and entry.name not in new_top):
             continue
         if entry.is_dir():
             shutil.rmtree(entry)
@@ -135,7 +140,8 @@ def push_pages(config: dict, args: argparse.Namespace, state: Path, site: Path) 
 
 
 def step5(repo: Path, config: dict, args: argparse.Namespace, state: Path) -> None:
-    if not args.site_examples:
+    wanted = wants_examples(config, args)
+    if not args.site_examples and (wanted or "site" not in config):
         if "site" in config and not args.dry_run:
             stop(
                 15,
@@ -144,7 +150,8 @@ def step5(repo: Path, config: dict, args: argparse.Namespace, state: Path) -> No
             )
         return
     with timed("site"):
-        site = build_site(repo, config, args, state, state / "clone", examples_root(args.site_examples.resolve(), config))
+        examples = examples_root(args.site_examples.resolve(), config) if wanted else None
+        site = build_site(repo, config, args, state, state / "clone", examples)
     push_pages(config, args, state, site)
 
 
@@ -157,6 +164,6 @@ def site_only(repo: Path, config: dict, args: argparse.Namespace, state: Path) -
     git(state, "clone", "-q", args.clone_from or config["public"]["remote"], "site-clone")
     say(head_guard(clone, config))
     with timed("site"):
-        site = build_site(repo, config, args, state, clone, examples_root(clone, config))
+        site = build_site(repo, config, args, state, clone, examples_root(clone, config) if wants_examples(config, args) else None)
     push_pages(config, args, state, site)
     say(f"SITE ONLY {'DRY RUN ' if args.dry_run else ''}OK {config['public']['title']} {args.version}")

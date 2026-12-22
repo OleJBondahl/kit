@@ -84,19 +84,22 @@ def tag_name(config: dict, version: str) -> str | None:
     return pattern.replace("{version}", version) if pattern else None
 
 
-def export_files(repo: Path, ref: str, config: dict) -> dict[str, bytes]:
-    """The allow-listed tracked files at REF, read from `git archive` (REPO is never touched)."""
+def export_files(repo: Path, ref: str, config: dict) -> tuple[dict[str, bytes], list[str]]:
+    """The allow-listed tracked files at REF and which are executable, from `git archive` (REPO is never touched)."""
     raw = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", ref], capture_output=True, check=False)
     if raw.returncode != 0:
         stop(11, f"git archive {ref}: {raw.stderr.decode(errors='replace').strip()}")
     files: dict[str, bytes] = {}
+    executable: list[str] = []
     with tarfile.open(fileobj=io.BytesIO(raw.stdout)) as tar:
         for member in tar:
             if member.isfile() and is_exported(member.name, config):
                 extracted = tar.extractfile(member)
                 if extracted is not None:
                     files[member.name] = extracted.read()
-    return files
+                    if member.mode & 0o111:
+                        executable.append(member.name)
+    return files, executable
 
 
 def clear(folder: Path, keep: set[Path]) -> None:
@@ -189,7 +192,7 @@ def step1(repo: Path, config: dict, args: argparse.Namespace, state: Path) -> Pa
     git(state, "clone", "-q", source, "clone")
     say(head_guard(clone, config))
     ref = args.ref or ("HEAD" if args.dry_run else f"v{args.version}")
-    files = export_files(repo, ref, config)
+    files, executable = export_files(repo, ref, config)
     if not files:
         stop(11, f"nothing is allow-listed at {ref}")
     prefix, others = folders(config)
@@ -197,7 +200,11 @@ def step1(repo: Path, config: dict, args: argparse.Namespace, state: Path) -> Pa
         others = root_owned(getattr(args, "root_config", None), prefix)
     before = tree_entries(clone, "HEAD") if has_head(clone) else {}
     replace_tree(clone / prefix, files, {clone / o for o in others})
+    for rel in executable:
+        (clone / prefix / rel).chmod(0o755)
     git(clone, "add", "-A")
+    if executable:  # the index bit too: a checkout with core.filemode off ignores chmod
+        git(clone / prefix, "update-index", "--chmod=+x", "--", *executable)
     after = tree_entries(clone, git(clone, "write-tree").strip())
     report = check_folders(config, before, after, prefix, others)
     staged = {p for p, m in after.items() if " tree " not in m and not guarded(p, prefix, others)}

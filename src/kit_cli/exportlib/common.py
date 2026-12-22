@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 EXCLUDE_KEYS = {"basenames", "files", "globs"}
+SCAN_KEYS = {"names_command", "gitleaks", "allow"}
 USAGE_STEP = 10
 
 
@@ -87,8 +88,9 @@ def trailer_key(config: dict) -> str | None:
     return config["public"].get("trailer") or None
 
 
-def check_exclude_keys(config: dict) -> None:
-    """Refuse a misspelt `[exclude]` key: it would silently export what it meant to hold back."""
-    unknown = sorted(config.get("exclude", {}).keys() - EXCLUDE_KEYS)
-    if unknown:
-        stop(10, f"[exclude] has unknown key(s) {unknown}; known: {sorted(EXCLUDE_KEYS)}")
+def check_keys(config: dict) -> None:
+    """Refuse a misspelt `[exclude]` or `[scan]` key: it would silently export, or skip the scan of, what it meant to hold back."""
+    for table, known in (("exclude", EXCLUDE_KEYS), ("scan", SCAN_KEYS)):
+        unknown = sorted(config.get(table, {}).keys() - known)
+        if unknown:
+            stop(10, f"[{table}] has unknown key(s) {unknown}; known: {sorted(known)}")

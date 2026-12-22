@@ -87,7 +87,7 @@ a conflict exits 3 and is left in progress.
 - `map`: `roots` (default `["src"]`).
 - `dash`: `port`, a whole number 1-65535 used as `--port N` when the flag is absent.
 - `dash`: `panels`, an array of tables `{ title, run, every, format }` (`run` is a shell command run in the repo toplevel; `every` is optional seconds, default the page interval; `format` is `"text"` (default) or `"md"`).
-- Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root`, `[scan] names_command, gitleaks`. An absent key skips the feature.
+- Export reads the exported repo's `public.toml`: `[public] trailer, release_exit_dir, examples_root, release_files`, `[scan] names_command, gitleaks`. An absent key skips the feature; a set but empty `names_command` or a misspelt `[scan]` key is refused.
 - `pin set VERSION [REPO...]` edits `kit = ` (creating `.kit.toml` when absent) and commits `kit-pin-VERSION`; any verb in a repo whose pin differs re-execs `uvx --from git+https://github.com/OleJBondahl/kit@vPIN kit` (the public tag; `pin_exec.PIN_SOURCE` is the one place to switch to PyPI) (guard `KIT_PINNED=1`; not for run-anywhere verbs and never for `pin set`).
 
 ## Web

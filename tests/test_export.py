@@ -355,3 +355,59 @@ def test_gitleaks_crash_and_no_report_are_told_apart(tmp_path):
     assert scan.gitleaks_hits(repo, {}, clone, state, args) == []
     scripted_gitleaks(tool, "exit 7")
     assert step_code(stopped(scan.gitleaks_hits, repo, {}, clone, state, args)) == "12"
+
+
+def test_release_files_are_scanned_unpacked_and_attached_before_the_tag(tmp_path, monkeypatch, capsys):
+    (tmp_path / "names.py").write_text(
+        "import pathlib, sys\nif any('secret' in p.read_text(errors='ignore') for p in pathlib.Path(sys.argv[1]).rglob('*') if p.is_file()):\n"
+        "    print('<consumer name #1> hit')\n    sys.exit(1)\n"
+    )
+    (tmp_path / "build.py").write_text(
+        "import sys, zipfile\nzipfile.ZipFile('x.mcpb', 'w', zipfile.ZIP_DEFLATED).writestr('a.txt', open(sys.argv[1]).read())\n"
+    )
+    repo, _ = project_with_config(tmp_path, 'release_files = ["*.mcpb"]')
+    argv = ["export", "publish", str(repo), "1.2.3", "--dry-run", "--names-tool", f"python3 {tmp_path / 'names.py'} {{path}}"]
+    toml = (repo / "public.toml").read_text().replace('ci = "true"', f'ci = "python3 {tmp_path / "build.py"} {tmp_path / "word"}"')
+    (repo / "public.toml").write_text(toml)
+    for word, code in (("fine", 0), ("secret", 1)):
+        (tmp_path / "word").write_text(word)
+        assert cli.main(argv, ctx=ctx_for(tmp_path)) == code
+    assert "STOP[12]" in capsys.readouterr().err
+
+    state = repo / ".kit-state" / "publish" / "acme"
+    args = argparse.Namespace(version="1.2.3", dry_run=False, notes_file=tmp_path / "n.md", names_tool=None, state_name=".kit-state")
+    config = {"public": {"title": "T", "release_files": ["*.mcpb"]}}
+    attach = scan.release_files(repo, config, args, state, state / "clone")
+    calls = []
+    monkeypatch.setattr(export, "git", lambda *_a, **_k: "")
+    monkeypatch.setattr(export.subprocess, "run", lambda argv, **_k: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    export.step4(config, args, state / "clone", attach)
+    assert calls[0][:5] == ["gh", "release", "create", "v1.2.3", str(state / "clone" / "x.mcpb")]
+    assert step_code(stopped(scan.release_files, repo, {"public": {"release_files": ["*.whl"]}}, args, state, state / "clone")) == "14"
+
+
+def test_an_executable_file_stays_executable_in_the_public_clone(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path / "proj")
+    (repo / "run").write_text("#!/bin/sh\n")
+    (repo / "run").chmod(0o755)
+    git(repo, "add", "-A")
+    git(repo, *COMMIT, "run")
+    empty = bare(tmp_path / "empty.git")
+    config = {"public": {"remote": str(empty), "name": "x"}, "allow": {"root_files": True, "dirs": []}}
+    args = argparse.Namespace(clone_from=str(empty), dry_run=True, ref=None, version="0.1.0")
+    for filemode in ("true", "false"):  # false: the Windows default
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.filemode")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", filemode)
+        clone = files.step1(repo, config, args, tmp_path / "state")
+        assert os.access(clone / "run", os.X_OK)
+        listed = subprocess.run(["git", "-C", str(clone), "ls-files", "-s"], capture_output=True, text=True, check=True).stdout
+        assert [line.split()[0] for line in listed.splitlines() if line.endswith(("run", "a.txt"))] == ["100644", "100755"]
+
+
+def test_a_name_scan_that_is_set_but_empty_or_misspelt_is_refused(tmp_path, capsys):
+    args = argparse.Namespace(names_tool=None)
+    assert step_code(stopped(scan.names_tool_hits, tmp_path, {"scan": {"names_command": " "}}, tmp_path, args)) == "12"
+    repo, _ = project_with_config(tmp_path, '[scan]\nnames_comand = "x"')
+    assert cli.main(["export", "publish", str(repo), "1.2.3", "--dry-run"], ctx=ctx_for(tmp_path)) == 2
+    assert "names_comand" in capsys.readouterr().err

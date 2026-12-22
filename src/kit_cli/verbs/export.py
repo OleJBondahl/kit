@@ -6,12 +6,15 @@ REF (default HEAD), clones --clone-from (default: the config's remote) and never
 Work happens in STATE (default REPO/<state_dir>/publish/<name>), never in REPO.
 
 `public.toml` tables: `[public]` name, remote, title, prefix ("" = root export), others, tag
-(pattern with {version}), sync, ci; `[allow]` root_files, dirs, files; `[exclude]` basenames,
+(pattern with {version}), sync, ci, release_files; `[allow]` root_files, dirs, files; `[exclude]` basenames,
 files, globs; `[scan]` names_command, gitleaks, allow; `[site]` command, out, keep_versions.
 Optional keys that replace what a project would otherwise hard-code:
   [public] trailer           commit trailer key naming an export; absent: no trailer, head guard skipped
   [public] release_exit_dir  folder of release-*.exit files for the start-up log; absent: the state dir
-  [public] examples_root     folder of the example folders in the public clone; absent: `examples`
+  [public] examples_root     folder of the example folders in the public clone; absent: `examples`.
+                             Only a [site] command with {examples} needs that folder
+  [public] release_files     globs, in this export's folder of the public clone, of files `ci` builds and the
+                             GitHub release carries; scanned (zip and tar unpacked) before the tag; absent: none
   [scan] names_command       names scan, `{path}` = the staged clone; absent: not run
   [scan] gitleaks            gitleaks binary path; absent: `<state_dir>/tools/gitleaks` (never PATH)
 
@@ -32,9 +35,9 @@ from typing import TYPE_CHECKING
 
 from kit_cli.cli import Verb, refuse_dash
 from kit_cli.config import DEFAULT_STATE_DIR, load_project
-from kit_cli.exportlib.common import check_exclude_keys, git, now_iso, run, say, since_release_exit, stop, timed, trailer_key
+from kit_cli.exportlib.common import check_keys, git, now_iso, run, say, since_release_exit, stop, timed, trailer_key
 from kit_cli.exportlib.files import folders, step1, tag_name
-from kit_cli.exportlib.scan import scan_tree
+from kit_cli.exportlib.scan import release_files, scan_tree
 from kit_cli.exportlib.site import site_only, step5
 
 if TYPE_CHECKING:
@@ -74,8 +77,10 @@ def read_notes(path: Path | None) -> str:
     return text
 
 
-def step4(config: dict, args: argparse.Namespace, clone: Path) -> None:
+def step4(config: dict, args: argparse.Namespace, clone: Path, attach: list[Path]) -> None:
     tag = tag_name(config, args.version)
+    if config["public"].get("release_files") and not tag:
+        stop(10, "[public] release_files needs a tag: with [public] tag unset there is no release to attach them to")
     plan = f"push main and the tag {tag}" if tag else "push main only, no tag ([public] tag unset)"
     if args.dry_run:
         say(f"step 4: skipped (--dry-run never tags or pushes); a real run would {plan}")
@@ -86,7 +91,7 @@ def step4(config: dict, args: argparse.Namespace, clone: Path) -> None:
     if tag:
         git(clone, "push", "origin", tag, code=14)
         title = f"{config['public']['title']} {args.version}"
-        argv = ["gh", "release", "create", tag, "--title", title, "--notes-file", str(args.notes_file), "--verify-tag"]
+        argv = ["gh", "release", "create", tag, *map(str, attach), "--title", title, "--notes-file", str(args.notes_file), "--verify-tag"]
         release = subprocess.run(argv, cwd=clone, capture_output=True, text=True, check=False)
         if release.returncode != 0:
             stop(14, f"gh release create {tag}: {(release.stderr or release.stdout).strip()}")
@@ -109,7 +114,7 @@ def prepare(args: argparse.Namespace, ctx: Context) -> tuple[Path, dict, Path]:
     if not config_path.is_file():
         stop(10, f"{config_path} not found")
     config = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    check_exclude_keys(config)
+    check_keys(config)
     state = (args.state or project.state_dir / "publish" / config["public"]["name"]).resolve()
     return repo, config, state
 
@@ -151,8 +156,9 @@ def run_publish(args: argparse.Namespace, ctx: Context) -> int:
         clone = step1(repo, config, args, state)
     scan_tree(repo, config, clone, args, state)
     step3(config, clone, args, state)
+    attach = release_files(repo, config, args, state, clone / folders(config)[0])
     with timed("push"):
-        step4(config, args, clone)
+        step4(config, args, clone, attach)
     step5(repo, config, args, state)
     say(f"PUBLISH {'DRY RUN ' if args.dry_run else ''}OK {config['public']['title']} {args.version}")
     return 0

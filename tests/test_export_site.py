@@ -232,3 +232,25 @@ def test_the_site_verb_refuses_a_config_without_site_a_dash_name_and_a_missing_k
     assert "no [site]" in capsys.readouterr().err
     assert cli.main(["export", "site", "--", "-proj", "1.2.3"], ctx=ctx) == 2
     assert "looks like an option" in capsys.readouterr().err
+
+
+def test_a_site_command_without_examples_needs_no_examples_folder(tmp_path, capsys):
+    repo = site_project(tmp_path)
+    public = tmp_path / "pubwork"
+    git(public, "rm", "-rq", "examples")
+    git(public, *COMMIT, "no examples")
+    assert cli.main(["export", "site", str(repo), "1.2.3", "--dry-run"], ctx=Context(cwd=tmp_path, env={})) == 0
+    assert "SITE ONLY DRY RUN OK" in capsys.readouterr().out
+    toml = (repo / "public.toml").read_text().replace("echo hi", "echo {examples}")
+    (repo / "public.toml").write_text(toml)
+    assert cli.main(["export", "site", str(repo), "1.2.3", "--dry-run"], ctx=Context(cwd=tmp_path, env={})) == 1
+    assert "STOP[15]" in capsys.readouterr().err
+
+
+def test_a_custom_domain_file_survives_the_next_site_and_a_new_one_replaces_it(tmp_path, monkeypatch):
+    remote = seeded_remote(tmp_path, ["CNAME", "stale.html"])
+    check = push(tmp_path, remote, "1.0.0", monkeypatch)
+    assert (check / "CNAME").read_text() == "old"
+    assert not (check / "stale.html").exists()
+    site.keep_versions(check, {"CNAME": b"new.example"}, 1)
+    assert (check / "CNAME").read_text() == "new.example"

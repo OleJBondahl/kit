@@ -6,8 +6,11 @@ import fnmatch
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,7 +27,9 @@ def allowed(rel: str, hit: str, entries: list[dict]) -> bool:
 def names_tool_hits(repo: Path, config: dict, clone: Path, args: argparse.Namespace) -> list[str]:
     """Run the names tool over the staged clone; its output is masked. Not run when no command is configured."""
     template = args.names_tool or config.get("scan", {}).get("names_command")
-    if not template:
+    if template is not None and not template.strip():
+        stop(12, "the names scan is set but empty; give the command or remove the key")
+    if template is None:
         say("step 2: names scan skipped ([scan] names_command is not set)")
         return []
     cmd = [part.replace("{path}", str(clone)) for part in shlex.split(template)]
@@ -84,5 +89,35 @@ def scan_tree(repo: Path, config: dict, clone: Path, args: argparse.Namespace, s
     hits += gitleaks_hits(repo, config, clone, state, args)
     if hits:
         sys.stderr.write("\n".join(hits) + "\n")
-        stop(12, f"{len(hits)} scan hit(s); nothing was committed")
+        stop(12, f"{len(hits)} scan hit(s); nothing was published")
     say(f"step 2: scan clean ({len(exported_files(clone))} files)")
+
+
+def release_files(repo: Path, config: dict, args: argparse.Namespace, state: Path, folder: Path) -> list[Path]:
+    """The files `[public] release_files` (globs in FOLDER) attaches to the release, scanned with archives unpacked."""
+    patterns = config["public"].get("release_files", [])
+    if not patterns:
+        return []
+    if args.dry_run and args.skip_ci:
+        say("step 4: release files not checked (--skip-ci builds none)")
+        return []
+    staged = state / "release-scan"
+    if staged.exists():
+        shutil.rmtree(staged)
+    found: list[Path] = []
+    for pattern in patterns:
+        matches = sorted(p for p in folder.glob(pattern) if p.is_file())
+        if not matches:
+            stop(14, f"release_files {pattern!r} matches no file in {folder}; the ci command must build it")
+        found += matches
+    for path in found:
+        target = staged / path.relative_to(folder)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if zipfile.is_zipfile(path):
+            shutil.unpack_archive(path, target, "zip")
+        elif tarfile.is_tarfile(path):
+            shutil.unpack_archive(path, target, "tar", filter="data")
+        else:
+            shutil.copyfile(path, target)
+    scan_tree(repo, config, staged, args, state)
+    return found
