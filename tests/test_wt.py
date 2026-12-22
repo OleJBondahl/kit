@@ -227,6 +227,25 @@ def test_retire_with_wt_push_deletes_origin_branch_only_when_contained(clone: Pa
     assert bool(sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip()) == bool(moved)
 
 
+@pytest.mark.parametrize("form", ["name", "branch"])
+def test_retire_discard_with_wt_push_keeps_origins_branch(clone: Path, tmp_path: Path, capsys, form: str) -> None:
+    set_config(clone, "[wt]\npush = true\n")
+    sh(clone, "git", "commit", "-qam", "push")
+    sh(clone, "git", "push", "-q", "origin", "main")
+    target = made(clone, "box-fix", capsys)
+    commit(target, "b.txt")
+    sh(target, "git", "push", "-q")
+    land(clone, "box-fix")
+    where, args = clone, ("retire", "box-fix", "--discard")
+    if form == "branch":
+        sh(clone, "git", "worktree", "remove", str(target))
+        where, args = tmp_path, ("retire", "--branch", str(clone), "box-fix", "--discard", "--reason", "r")
+    for extra in (("--dry-run",), ()):
+        code, out, _ = kit(where, *args, *extra, capsys=capsys)
+        assert (code, "origin/box-fix" in out) == (0, False)
+    assert sh(clone, "git", "ls-remote", "--heads", "origin", "box-fix").strip()
+
+
 def test_retire_refuses_commits_that_are_not_on_origin_main(clone: Path, capsys) -> None:
     target = made(clone, "box-fix", capsys)
     commit(target, "b.txt")
