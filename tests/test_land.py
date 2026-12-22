@@ -416,7 +416,8 @@ def test_recorded_green_tree_writes_no_claim(env: Env) -> None:
     assert not (env.primary / STATE / "land-claims").exists()
 
 
-def test_pre_gate_does_not_see_the_claim_variable(env: Env) -> None:
+def test_pre_gate_does_not_see_the_claim_variable(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KIT_LAND_CLAIM", raising=False)  # `kit land run` sets it for the gate that runs this suite
     env.rider("a", {"a.txt": "a\n"})
     assert env.land("r/a").returncode == 0
     assert (env.root / "pregate-env").read_text().split() == ["unset"]
