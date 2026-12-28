@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.7.3
+
+- `kit proc stop --tree` no longer refuses the whole call over a process on its way out: the roots check skips a PID that is exiting and has already released its working directory. An unreadable working directory of any other live PID is still refused.
+- In a repository with `wt.push = true`, `kit wt retire` now also deletes a proven-landed, unmoved branch on origin without `--remote` (never with `--discard`).
+
 ## 0.7.2
 
 - `kit usage` prices `claude-opus-5-6` and `claude-sonnet-5-6` (published prices read 2026-12-21).
