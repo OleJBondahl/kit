@@ -50,7 +50,7 @@ def spawn() -> Iterator[Callable[..., subprocess.Popen[str]]]:
 def _fake_pid(proc_dir: Path, pid: int, *, ppid: int = 1, uid: int | None = None, cwd: Path | None = None) -> None:
     folder = proc_dir / str(pid)
     folder.mkdir(parents=True)
-    (folder / "stat").write_text(f"{pid} (fake) S {ppid} 0 0\n", encoding="utf-8")
+    (folder / "stat").write_text(f"{pid} (fake) S {ppid} 0 0 0 -1 0\n", encoding="utf-8")
     real = os.getuid() if uid is None else uid
     (folder / "status").write_text(f"Name:\tfake\nUid:\t{real}\t{real}\t{real}\t{real}\n", encoding="utf-8")
     if cwd is not None:
@@ -253,6 +253,14 @@ def test_a_live_pid_with_an_unreadable_cwd_is_still_refused_by_the_roots_check(s
     _fake_pid(fake, target.pid)
     with pytest.raises(KitError, match="cannot read the cwd"):
         proc.check_in_roots([target.pid], fake, (tmp_path,))
+
+
+def test_an_exiting_pid_that_released_its_cwd_is_skipped(spawn, tmp_path):
+    target = spawn(tmp_path)
+    fake = tmp_path / "fakeproc"
+    _fake_pid(fake, target.pid)
+    (fake / str(target.pid) / "stat").write_text(f"{target.pid} (fake) R 1 0 0 0 -1 4\n", encoding="utf-8")  # 4: PF_EXITING
+    proc.check_in_roots([target.pid], fake, (tmp_path,))
 
 
 def test_another_users_live_pid_counts_as_alive(tmp_path, monkeypatch):

@@ -13,7 +13,8 @@ Refused, with exit 1 and nothing signalled, when:
       or the parent of the cwd when it is not inside a repository (the clones and their worktrees);
   (f) `--force-after N` has N < 5.
 With `--tree`, (b) to (e) apply to every resulting PID before any signal is sent, so one refusal
-refuses the whole call. A PID that is not running is reported as gone and needs no guard.
+refuses the whole call. A PID that is not running is reported as gone and needs no guard; (e) also
+skips a PID that is exiting, which has released its cwd but is not yet a zombie.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 PROC = Path("/proc")
 _MIN_PID = 2  # PID 1 and below are never ours to stop
 _MIN_FORCE_AFTER = 5
+PF_EXITING = 0x4  # include/linux/sched.h: set in the stat flags before an exiting process releases its cwd
 _GRACE_SECONDS = 3.0
 _POLL_SECONDS = 0.1
 _KILL_SETTLE_SECONDS = 2.0
@@ -149,12 +151,12 @@ def _inside(path: Path, roots: Sequence[Path]) -> bool:
 
 
 def check_in_roots(pids: Sequence[int], proc: Path, roots: Sequence[Path]) -> None:
-    """Refuse a live PID with an unreadable cwd, or a cwd outside every root; skip one that exited."""
+    """Refuse a live PID with an unreadable cwd, or a cwd outside every root; skip one that exited or is exiting."""
     for pid in pids:
         try:
             cwd = (proc / str(pid) / "cwd").readlink()
         except OSError as error:
-            if not is_alive(pid, proc):
+            if _is_exiting(pid, proc) or not is_alive(pid, proc):  # this order: a reaped PID is not alive
                 continue
             msg = f"refused: cannot read the cwd of PID {pid}"
             raise KitError(msg) from error
@@ -175,6 +177,12 @@ def is_alive(pid: int, proc: Path) -> bool:
     except PermissionError:  # another user's live process
         return True
     return True
+
+
+def _is_exiting(pid: int, proc: Path) -> bool:
+    """True when the kernel is tearing `pid` down; False when its stat is gone."""
+    fields = _stat_fields(pid, proc)
+    return fields is not None and bool(int(fields[6]) & PF_EXITING)
 
 
 def descendants(pids: Sequence[int], proc: Path) -> list[int]:
